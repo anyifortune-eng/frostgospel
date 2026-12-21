@@ -85,7 +85,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "What audio formats are supported for download?",
-    a: "Every finished track and studio mix in your Library can be exported cleanly in MP3, lossless WAV, or FLAC directly from your browser.",
+    a: "Every finished track and studio mix in your Library can be exported cleanly in MP3 or lossless WAV directly from your browser.",
   },
 ];
 
@@ -772,7 +772,7 @@ export function LandingPage({
                   Keep albums organized and download clean masters
                 </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Sort projects by worship service, EP, or client folder, inspect track artwork and lyrics, and download WAV, FLAC, or MP3 renders directly.
+                  Sort projects by worship service, EP, or client folder, inspect track artwork and lyrics, and download WAV or MP3 renders directly.
                 </p>
               </div>
             </div>
@@ -794,7 +794,7 @@ export function LandingPage({
               <p className="text-xs text-slate-400">Maximum track length for Pro Weekly & Admin</p>
             </div>
             <div className="space-y-1">
-              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">WAV / FLAC</p>
+              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">WAV / MP3</p>
               <p className="text-xs text-slate-400">Lossless studio exports alongside compact MP3</p>
             </div>
             <div className="space-y-1">
@@ -850,7 +850,7 @@ export function LandingPage({
                   <p className="text-[#BAE6FD]">Paid plans open February 2, 2027. Free until then.</p>
                   <p>Expanded weekly credit allowance & promo code support</p>
                   <p>Extended song length up to 10:00 (minutes & seconds)</p>
-                  <p>Full WAV, FLAC & MP3 studio master downloads</p>
+                  <p>Full WAV & MP3 studio master downloads</p>
                 </div>
               </div>
               <button
@@ -908,7 +908,7 @@ export function LandingPage({
               </div>
               <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
                 <span className="text-slate-400">Master Audio Formats</span>
-                <span className="font-mono text-xs text-slate-200">WAV · FLAC · MP3</span>
+                <span className="font-mono text-xs text-slate-200">WAV · MP3</span>
               </div>
               <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
                 <span className="text-slate-400">Creator Contact & Inquiries</span>

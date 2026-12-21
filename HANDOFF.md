@@ -2,7 +2,7 @@
 
 Read this first if you are an AI (or a person) picking the project up. It says where work stopped, what is left, how to check things, and the rules from the owner.
 
-Last updated: 2026-12-21 (Lagos). Owner: Tonia (GitHub `anyifortune-eng`). Live site: frostgospel.ai.studio (built in Google AI Studio).
+Last updated: 2026-12-21 (Lagos). Owner: Tony (GitHub `anyifortune-eng`). Live site: frostgospel.ai.studio (built in Google AI Studio).
 
 ## Goal
 Make FrostGospel an AI music studio that matches **Suno** and **BandLab**, built on free tools only (Firebase free plan, Cloudinary free plan, Gemini free tier, browser Web Audio, free hosting). Paid plans stay switched off until **February 2, 2027**.
@@ -57,7 +57,6 @@ Already in the app before this work (do not rebuild): lyrics with metatags, imag
 - Sign-in flow (Firebase) and every signed-in screen end to end. Server logic was tested with simulated users; screens were tested mounted on their own.
 - Lyria song generation (needs sign-in and `GEMINI_API_KEY`). **FrostSynth (free engine) was verified end to end**: a visitor with no account posted to `/api/tracks/generate-stream` and got a real 20 s stereo WAV, saved and played back (`/api/tracks/:id/audio`). The non-streaming `/api/tracks/generate` and other member routes require sign-in.
 - "Make a cover" against real Lyria. Cloudinary upload. Real payments after Feb 2 (Paystack/Flutterwave/Monnify/OPay keys).
-- Landing page claims "WAV, FLAC & MP3" downloads: only WAV and MP3 were seen in code. Check FLAC or fix the text.
 
 ## Next (in order, recommended)
 1. **Sound library**: free CC0 loops and one-shots (Studio can already render built-in loops; add a browsable pack, "claim" system optional). Matches BandLab Sounds.
@@ -76,7 +75,6 @@ Already in the app before this work (do not rebuild): lyrics with metatags, imag
 - `server/social.ts` keeps the newest 500 public songs in one document (under Firestore's 1 MB limit). Raise the cap only with that limit in mind.
 - Server imports must end in `.ts` (the app runs with `tsx`/native TypeScript).
 - `package.json` still has the AI Studio default name `react-example`. Safe to rename.
-- A stray file `public/assets/aistudio/Paste_December_21__2026_-_5_38AM_d149e330` (a chat transcript, no secrets found) is publicly served. Consider deleting it.
 - To open payments earlier or later, set `PAYMENTS_START_DATE` (ISO date with offset, for example `2027-02-02T00:00:00+01:00`) in the host's settings.
 - If you sandbox-test in a cloud container, Google hosts (Firebase, fonts) may be blocked, so the studio sits behind the sign-in wall. Mount a component on its own in Playwright (see how earlier checks imported `/src/components/*.tsx` through the Vite dev server).
 
