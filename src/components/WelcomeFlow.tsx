@@ -33,6 +33,7 @@ interface WelcomeFlowProps {
   onEmailAuthSuccess: (user: User, message: string) => void;
   onContinueAsGuest: () => void;
   onLaunchDestination: (tab: NavTab) => void;
+  onBackToLanding?: () => void;
 }
 
 const DESTINATIONS: {
@@ -83,6 +84,7 @@ export function WelcomeFlow({
   onEmailAuthSuccess,
   onContinueAsGuest,
   onLaunchDestination,
+  onBackToLanding,
 }: WelcomeFlowProps) {
   const [mode, setMode] = useState<"signin" | "signup" | "reset">("signin");
   const [name, setName] = useState("");
@@ -271,6 +273,19 @@ export function WelcomeFlow({
         {/* Right: Focused Sign-In Card */}
         <div className="lg:col-span-6 flex flex-col justify-center">
           <div className="w-full max-w-[420px] mx-auto space-y-5">
+            {onBackToLanding && (
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={onBackToLanding}
+                  className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to overview</span>
+                </button>
+              </div>
+            )}
+
             {/* Compact Mobile Brand Header */}
             <div className="flex lg:hidden items-center justify-center gap-2.5">
               <WaveformMark />

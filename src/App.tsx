@@ -24,6 +24,7 @@ import { BillingModal } from "./components/BillingModal";
 import { CreatePanel, type ComposerState } from "./components/CreatePanel";
 import { ExploreView } from "./components/ExploreView";
 import { GoogleLogo } from "./components/GoogleLogo";
+import { LandingPage } from "./components/LandingPage";
 import { LibraryView } from "./components/LibraryView";
 import { LoadScreen } from "./components/LoadScreen";
 import { StudioView } from "./components/StudioView";
@@ -125,8 +126,9 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [resendingVerify, setResendingVerify] = useState(false);
   const [loadingState, setLoadingState] = useState(true);
-  const [entryPhase, setEntryPhase] = useState<"boot" | "auth" | "intent" | "app">("boot");
+  const [entryPhase, setEntryPhase] = useState<"boot" | "landing" | "auth" | "intent" | "app">("boot");
   const initialAuthEvaluatedRef = useRef(false);
+  const pendingTemplateTargetRef = useRef<"create" | "studio" | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -228,14 +230,14 @@ export default function App() {
     })();
   }, []);
 
-  // Fast Firebase Auth check + initial startup gate routing
+  // Fast Firebase Auth check + initial landing/sign-in gate routing
   useEffect(() => {
     void testFirestoreConnection();
     const fallbackTimer = window.setTimeout(() => {
       if (!initialAuthEvaluatedRef.current) {
         initialAuthEvaluatedRef.current = true;
         setAuthReady(true);
-        setEntryPhase("auth");
+        setEntryPhase("landing");
       }
     }, 1500);
 
@@ -245,7 +247,10 @@ export default function App() {
       if (!initialAuthEvaluatedRef.current) {
         initialAuthEvaluatedRef.current = true;
         window.clearTimeout(fallbackTimer);
-        setEntryPhase(user ? "app" : "auth");
+        const alreadyInSession =
+          typeof window !== "undefined" &&
+          window.sessionStorage.getItem("fg_entered") === "1";
+        setEntryPhase(user && alreadyInSession ? "app" : "landing");
       }
       if (user) {
         void syncUserProfile(user).catch(() => {});
@@ -267,7 +272,17 @@ export default function App() {
       if (user) {
         setAuthUser(user);
         setShowAuthModal(false);
-        setEntryPhase((prev) => (prev === "auth" ? "intent" : prev));
+        const pendingTarget = pendingTemplateTargetRef.current;
+        if (pendingTarget) {
+          pendingTemplateTargetRef.current = null;
+          if (typeof window !== "undefined") {
+            window.sessionStorage.setItem("fg_entered", "1");
+          }
+          setNav(pendingTarget);
+          setEntryPhase("app");
+        } else {
+          setEntryPhase((prev) => (prev === "auth" ? "intent" : prev));
+        }
         showToast(
           isVerifiedAdminUser(user)
             ? `Welcome back, ${user.displayName?.split(" ")[0] || "Admin"}!`
@@ -289,7 +304,17 @@ export default function App() {
     (user: User, message: string) => {
       setAuthUser(user);
       setShowAuthModal(false);
-      setEntryPhase((prev) => (prev === "auth" ? "intent" : prev));
+      const pendingTarget = pendingTemplateTargetRef.current;
+      if (pendingTarget) {
+        pendingTemplateTargetRef.current = null;
+        if (typeof window !== "undefined") {
+          window.sessionStorage.setItem("fg_entered", "1");
+        }
+        setNav(pendingTarget);
+        setEntryPhase("app");
+      } else {
+        setEntryPhase((prev) => (prev === "auth" ? "intent" : prev));
+      }
       showToast(message);
     },
     [showToast]
@@ -314,8 +339,11 @@ export default function App() {
   const handleSignOut = useCallback(async () => {
     try {
       await signOutAccount();
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem("fg_entered");
+      }
       setAuthUser(null);
-      setEntryPhase("auth");
+      setEntryPhase("landing");
       showToast("Signed out.");
     } catch {
       // Ignore transient sign-out errors
@@ -955,6 +983,55 @@ export default function App() {
     );
   }
 
+  if (entryPhase === "landing") {
+    return (
+      <>
+        <LandingPage
+          authUser={authUser}
+          onGoSignIn={() => {
+            pendingTemplateTargetRef.current = null;
+            setEntryPhase("auth");
+          }}
+          onContinueAsGuest={() => {
+            pendingTemplateTargetRef.current = null;
+            setEntryPhase("intent");
+          }}
+          onEnterStudioDirect={() => {
+            if (typeof window !== "undefined") {
+              window.sessionStorage.setItem("fg_entered", "1");
+            }
+            setEntryPhase("app");
+          }}
+          onOpenTemplateInComposer={(tpl) => {
+            handleUseTemplate(tpl);
+            if (authUser) {
+              if (typeof window !== "undefined") {
+                window.sessionStorage.setItem("fg_entered", "1");
+              }
+              setEntryPhase("app");
+            } else {
+              pendingTemplateTargetRef.current = "create";
+              setEntryPhase("auth");
+            }
+          }}
+          onOpenTemplateInStudio={(tpl) => {
+            handleStartInStudio(tpl);
+            if (authUser) {
+              if (typeof window !== "undefined") {
+                window.sessionStorage.setItem("fg_entered", "1");
+              }
+              setEntryPhase("app");
+            } else {
+              pendingTemplateTargetRef.current = "studio";
+              setEntryPhase("auth");
+            }
+          }}
+        />
+        {toastOverlay}
+      </>
+    );
+  }
+
   if (entryPhase === "auth" || entryPhase === "intent") {
     return (
       <>
@@ -964,8 +1041,24 @@ export default function App() {
           step={entryPhase}
           onGoogleSignIn={handleSignInGoogle}
           onEmailAuthSuccess={handleEmailAuthSuccess}
-          onContinueAsGuest={() => setEntryPhase("intent")}
+          onContinueAsGuest={() => {
+            const pendingTarget = pendingTemplateTargetRef.current;
+            if (pendingTarget) {
+              pendingTemplateTargetRef.current = null;
+              if (typeof window !== "undefined") {
+                window.sessionStorage.setItem("fg_entered", "1");
+              }
+              setNav(pendingTarget);
+              setEntryPhase("app");
+            } else {
+              setEntryPhase("intent");
+            }
+          }}
+          onBackToLanding={() => setEntryPhase("landing")}
           onLaunchDestination={(tab) => {
+            if (typeof window !== "undefined") {
+              window.sessionStorage.setItem("fg_entered", "1");
+            }
             setNav(tab);
             setEntryPhase("app");
           }}
