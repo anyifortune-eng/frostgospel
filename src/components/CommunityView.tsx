@@ -66,14 +66,33 @@ interface CommunityPlaylist {
   items: CommunitySong[];
 }
 
+interface ChallengeInfo {
+  day: string;
+  theme: string;
+  brief: string;
+  stylePrompt: string;
+  entries: number;
+  entered: boolean;
+}
+
+interface MySong {
+  id: string;
+  title: string;
+  coverUrl: string;
+  isPublic?: boolean;
+}
+
 interface CommunityViewProps {
   signedIn: boolean;
   defaultName: string;
+  myTracks: MySong[];
+  onStartChallenge: (c: { theme: string; brief: string; stylePrompt: string }) => void;
+  onShared: (trackId: string) => void;
   onRequireSignIn: () => void;
   onToast: (text: string, type?: "ok" | "err") => void;
 }
 
-type Tab = "new" | "top" | "following" | "playlists";
+type Tab = "new" | "top" | "challenge" | "following" | "playlists";
 
 function fmtDuration(sec: number | null): string {
   if (!sec) return "";
@@ -107,7 +126,7 @@ async function api<T>(url: string, method = "GET", body?: unknown): Promise<T> {
   return data as T;
 }
 
-export function CommunityView({ signedIn, defaultName, onRequireSignIn, onToast }: CommunityViewProps) {
+export function CommunityView({ signedIn, defaultName, myTracks, onStartChallenge, onShared, onRequireSignIn, onToast }: CommunityViewProps) {
   const [tab, setTab] = useState<Tab>("new");
   const [query, setQuery] = useState("");
   const [songs, setSongs] = useState<CommunitySong[]>([]);
@@ -115,6 +134,8 @@ export function CommunityView({ signedIn, defaultName, onRequireSignIn, onToast 
   const [playlists, setPlaylists] = useState<CommunityPlaylist[]>([]);
   const [openSongId, setOpenSongId] = useState<string | null>(null);
   const [profilePid, setProfilePid] = useState<string | null>(null);
+  const [challenge, setChallenge] = useState<ChallengeInfo | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [queue, setQueue] = useState<CommunitySong[]>([]);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -133,6 +154,7 @@ export function CommunityView({ signedIn, defaultName, onRequireSignIn, onToast 
       } else {
         const params = new URLSearchParams({ sort: tab === "top" ? "top" : "new" });
         if (tab === "following") params.set("following", "1");
+        if (tab === "challenge") params.set("challenge", "1");
         if (query.trim()) params.set("q", query.trim());
         if (profilePid) params.set("by", profilePid);
         const r = await api<{ items: CommunitySong[] }>(`/api/social/feed?${params}`);
@@ -151,6 +173,26 @@ export function CommunityView({ signedIn, defaultName, onRequireSignIn, onToast 
   }, [loadFeed, query]);
 
   useEffect(() => () => audioRef.current?.pause(), []);
+
+  const loadChallenge = useCallback(() => {
+    void api<ChallengeInfo>("/api/social/challenge").then(setChallenge).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    loadChallenge();
+  }, [loadChallenge, signedIn]);
+
+  const enterChallenge = async (trackId: string) => {
+    try {
+      await api("/api/social/publish", "POST", { trackId, publish: true, challenge: true, displayName: defaultName });
+      onShared(trackId);
+      setPickerOpen(false);
+      toast("Your song is in today's challenge.");
+      loadChallenge();
+      if (tab === "challenge") void loadFeed();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not enter the challenge.", "err");
+    }
+  };
 
   // Keep the "Add to playlist" menu filled even when the playlists tab is closed.
   useEffect(() => {
@@ -235,11 +277,39 @@ export function CommunityView({ signedIn, defaultName, onRequireSignIn, onToast 
               Songs shared by FrostGospel creators. Listen, like, comment, and follow your favourites.
             </p>
           </div>
+          {challenge && (
+            <section className="rounded-xl border border-[#7DD3FC]/30 bg-gradient-to-br from-[#101A28] to-[#0C1016] p-4" aria-label="Daily song challenge">
+              <p className="text-[11px] font-medium text-[#7DD3FC]">Today's song challenge</p>
+              <h2 className="font-display text-lg font-semibold text-white mt-0.5">{challenge.theme}</h2>
+              <p className="text-xs text-slate-300 mt-1">{challenge.brief}</p>
+              <p className="text-[11px] text-slate-500 mt-1">Try: {challenge.stylePrompt}</p>
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => onStartChallenge(challenge)}
+                  className="px-3 py-1.5 rounded-md bg-[#E6ECF5] text-[#0A0D12] hover:bg-[#7DD3FC] text-xs font-medium"
+                >
+                  Make a song for it
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (signedIn ? setPickerOpen(true) : onRequireSignIn())}
+                  className="px-3 py-1.5 rounded-md border border-[#7DD3FC]/40 text-[#BAE6FD] hover:bg-[#7DD3FC]/10 text-xs font-medium"
+                >
+                  {challenge.entered ? "Enter another song" : "Enter with a song"}
+                </button>
+                <button type="button" onClick={() => setTab("challenge")} className="text-[11px] text-slate-400 hover:text-white">
+                  See {challenge.entries} {challenge.entries === 1 ? "entry" : "entries"}
+                </button>
+              </div>
+            </section>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
                 ["new", "New"],
                 ["top", "Top"],
+                ["challenge", "Challenge"],
                 ["following", "Following"],
                 ["playlists", "My playlists"],
               ] as Array<[Tab, string]>
@@ -373,6 +443,34 @@ export function CommunityView({ signedIn, defaultName, onRequireSignIn, onToast 
             );
           })}
         </ul>
+      )}
+
+      {pickerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Choose a song to enter" onClick={() => setPickerOpen(false)}>
+          <div className="w-full max-w-sm max-h-[80vh] overflow-y-auto rounded-xl bg-[#0F131B] border border-white/[0.1] p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-white">Choose a song to enter</h3>
+              <button type="button" onClick={() => setPickerOpen(false)} aria-label="Close" className="p-1 text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">It will also be shared in the Community.</p>
+            {myTracks.length === 0 ? (
+              <p className="text-xs text-slate-400">You have no songs yet. Make one for today's theme first.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {myTracks.slice(0, 40).map((t) => (
+                  <li key={t.id}>
+                    <button type="button" onClick={() => void enterChallenge(t.id)} className="w-full flex items-center gap-2.5 p-1.5 rounded-lg hover:bg-white/[0.06] text-left">
+                      <CoverImage src={t.coverUrl} alt={t.title} className="h-9 w-9 rounded" />
+                      <span className="text-xs text-slate-200 truncate">{t.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       )}
 
       {openSong && (

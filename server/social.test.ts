@@ -8,6 +8,7 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import { requestContext, saveUser, flushWrites } from "./store.ts";
 import { pidOf, registerSocialRoutes, removeFromFeed } from "./social.ts";
+import { challengeForDay, lagosDayOf, CHALLENGE_THEME_COUNT } from "./challenge.ts";
 
 const app = express();
 app.use(express.json());
@@ -119,6 +120,35 @@ async function main() {
   assert.equal(r.status, 403);
   r = await call("admin", "DELETE", "/feed/trkA1");
   assert.equal(r.status, 200);
+
+  // ---- Daily challenge ----
+  const d1 = challengeForDay("2026-12-21"), d2 = challengeForDay("2026-12-22");
+  assert.equal(d1.theme, challengeForDay("2026-12-21").theme, "same theme all day");
+  assert.notEqual(d1.theme, d2.theme, "theme changes every day");
+  const seen = new Set(Array.from({ length: CHALLENGE_THEME_COUNT }, (_, i) => challengeForDay(`2027-03-${String(i + 1).padStart(2, "0")}`).theme));
+  assert.equal(seen.size, CHALLENGE_THEME_COUNT, "every theme comes up once per cycle");
+  assert.equal(lagosDayOf(new Date("2026-12-21T23:30:00Z")), "2026-12-22", "challenge day follows Lagos time");
+
+  r = await call("", "GET", "/challenge");
+  assert.equal(r.json.entries, 0); assert.equal(r.json.entered, false);
+  assert.ok(r.json.theme && r.json.stylePrompt);
+  await call("alice", "POST", "/publish", { trackId: "trkA2" }); // public, not in the challenge
+  r = await call("bob", "POST", "/publish", { trackId: "trkB1", challenge: true });
+  assert.equal(r.status, 200);
+  r = await call("bob", "GET", "/challenge");
+  assert.equal(r.json.entries, 1); assert.equal(r.json.entered, true);
+  r = await call("alice", "GET", "/challenge");
+  assert.equal(r.json.entered, false);
+  r = await call("", "GET", "/feed?challenge=1");
+  assert.equal(r.json.items.length, 1, "challenge board only shows today's entries");
+  assert.equal(r.json.items[0].id, "trkB1");
+  await call("alice", "POST", "/publish", { trackId: "trkA2", challenge: true });
+  await call("bob", "POST", "/tracks/trkA2/like");
+  r = await call("", "GET", "/feed?challenge=1");
+  assert.equal(r.json.items.length, 2);
+  assert.equal(r.json.items[0].id, "trkA2", "challenge board is ranked by likes");
+  r = await call("", "GET", "/feed");
+  assert.ok(r.json.items.length >= 2, "challenge songs also appear in the normal feed");
 
   console.log("All community checks passed.");
 }

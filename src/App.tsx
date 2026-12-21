@@ -1952,6 +1952,19 @@ export default function App() {
               <CommunityView
                 signedIn={Boolean(authUser)}
                 defaultName={authUser?.displayName || authUser?.email?.split("@")[0] || "Creator"}
+                myTracks={tracks}
+                onStartChallenge={(c) => {
+                  setComposer((prev) => ({
+                    ...prev,
+                    mode: "custom",
+                    title: c.theme,
+                    stylePrompt: c.stylePrompt,
+                    description: `${c.theme}: ${c.brief}`,
+                  }));
+                  setNav("create");
+                  showToast(`Loaded today's challenge: ${c.theme}.`);
+                }}
+                onShared={(id) => setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, isPublic: true } : t)))}
                 onRequireSignIn={() => setShowAuthModal(true)}
                 onToast={showToast}
               />

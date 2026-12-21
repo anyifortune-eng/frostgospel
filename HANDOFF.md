@@ -48,6 +48,7 @@ Without `FIREBASE_SERVICE_ACCOUNT` the server stores data in `./data` (git-ignor
 | Personas | Save/apply/delete style+voice presets (20 per account, sign-in needed) | `npm run test:personas`, browser screenshot |
 | Make a cover | New edit type "Make a cover" (Lyria 4 prompt) | Prompt text unit-tested only. **Live Lyria call not run** |
 | Mastering | "Master this song" panel: 4 styles, in-page preview, download WAV, save to Library | Real Chromium run: all 4 styles give valid WAV, peak exactly -1 dB |
+| Daily Song Challenge | One theme a day (31 rotating, same for everyone, Lagos day). Community card with "Make a song for it" (loads the composer) and "Enter with a song"; Challenge tab ranks today's entries by likes. Code: `server/challenge.ts`, `/api/social/challenge`, `publish` with `challenge:true` | `npm run test:social` (rotation, entry, board ranking), browser screenshot |
 | Payments off | Checkout/verify/activate routes return 403 until 2027-02-02 00:00 Lagos; auto-open on that date; owner admin exempt; "free for now" Plans screen; once-a-day reminder card (Lagos day) listing the date, days left, Pro benefits; landing page says free until Feb 2 | `npm run test:launch` (exact cutover, env override, reminder rule, route gate), screenshots |
 
 Already in the app before this work (do not rebuild): lyrics with metatags, image-to-music, audio reference, extend/inpaint/stems, AI mix, multitrack Studio (recording, drum machine, loops, per-track EQ/compressor/reverb/delay, master profiles, WAV mixdown), Explore templates, workspaces, credits and promo codes, four Nigerian payment gateways, admin panel.
@@ -61,7 +62,7 @@ Already in the app before this work (do not rebuild): lyrics with metatags, imag
 ## Next (in order, recommended)
 1. **Sound library**: free CC0 loops and one-shots (Studio can already render built-in loops; add a browsable pack, "claim" system optional). Matches BandLab Sounds.
 2. **Remaster**: re-run an old song through Lyria with a "how different" slider (Suno Remaster).
-3. **Daily song challenge** and trending/featured row in Community (Suno daily challenge). Free, uses existing feed.
+3. **Trending/featured row** and challenge winners history in Community (the daily challenge itself is done).
 4. **Distribution helper**: export package (WAV, cover 3000x3000, metadata) for Spotify/Apple distributors (BandLab distribution without paying a distributor API).
 5. **Voice recording to persona** (record or upload a short vocal, attach as a reference). Needs real-model testing.
 6. **Real-time collaboration**: shared workspaces first (Suno shared workspaces), live editing later.
@@ -80,5 +81,5 @@ Already in the app before this work (do not rebuild): lyrics with metatags, imag
 - If you sandbox-test in a cloud container, Google hosts (Firebase, fonts) may be blocked, so the studio sits behind the sign-in wall. Mount a component on its own in Playwright (see how earlier checks imported `/src/components/*.tsx` through the Vite dev server).
 
 ## Parity checklist vs the two apps
-Suno: create from prompt/lyrics Y, extend Y, stems Y, covers Y (new), personas Y (style-based, not voice cloning), remaster NO, sounds NO, voices (own-voice singing) NO, workspaces Y, shared workspaces NO, mobile app Y (PWA), daily challenge NO, custom models NO.
+Suno: create from prompt/lyrics Y, extend Y, stems Y, covers Y (new), personas Y (style-based, not voice cloning), remaster NO, sounds NO, voices (own-voice singing) NO, workspaces Y, shared workspaces NO, mobile app Y (PWA), daily challenge Y (new), custom models NO.
 BandLab: multitrack studio Y, instruments partial, drum machine Y, effects Y, mastering Y (new), splitter Y (AI stems), sound library NO, social feed Y (new), follow/comment/playlists Y (new), collaboration NO, distribution NO, mobile Y (PWA).

@@ -12,6 +12,7 @@
  */
 import crypto from "crypto";
 import type { Express, Request, Response } from "express";
+import { challengeForDay, lagosDayOf } from "./challenge.ts";
 import { currentContext, getCachedUser, loadUser, saveUser } from "./store.ts";
 
 const FEED_CAP = 500;
@@ -37,6 +38,8 @@ interface FeedItem {
   likeCount: number;
   commentCount: number;
   plays: number;
+  /** Lagos day (YYYY-MM-DD) of the Daily Challenge this song entered. */
+  challenge?: string;
 }
 
 interface Comment {
@@ -163,6 +166,7 @@ function toPublicItem(it: FeedItem, me: string | null, social?: TrackSocial) {
     likeCount: it.likeCount,
     commentCount: it.commentCount,
     plays: it.plays,
+    challenge: it.challenge,
     likedByMe: me && social ? social.likes.includes(me) : undefined,
     audioUrl: `/api/social/audio/${it.id}`,
   };
@@ -201,10 +205,15 @@ export function registerSocialRoutes(app: Express): void {
     const by = typeof req.query.by === "string" && PID_RE.test(req.query.by) ? req.query.by : "";
     const following = req.query.following === "1" && me ? (await loadProfile(me)).following : null;
     let items = await loadFeed();
+    const challengeOnly = req.query.challenge === "1";
+    if (challengeOnly) {
+      const today = lagosDayOf();
+      items = items.filter((i) => i.challenge === today);
+    }
     if (by) items = items.filter((i) => i.pid === by);
     if (following) items = items.filter((i) => following.includes(i.pid));
     if (q) items = items.filter((i) => `${i.title} ${i.stylePrompt}`.toLowerCase().includes(q));
-    if (sort === "top") {
+    if (sort === "top" || challengeOnly) {
       items = [...items].sort(
         (a, b) => b.likeCount * 5 + b.plays + b.commentCount * 3 - (a.likeCount * 5 + a.plays + a.commentCount * 3)
       );
@@ -218,6 +227,19 @@ export function registerSocialRoutes(app: Express): void {
       out.push({ ...toPublicItem(it, me, social), ownerName: names.get(it.pid) });
     }
     res.json({ items: out, signedIn: Boolean(me), myPid: me });
+  });
+
+  // ---- Daily challenge ----------------------------------------------------------
+  app.get("/api/social/challenge", async (_req: Request, res: Response) => {
+    const ctx = currentContext();
+    const me = ctx.uid ? pidOf(ctx.userKey) : null;
+    const day = lagosDayOf();
+    const entries = (await loadFeed()).filter((i) => i.challenge === day);
+    res.json({
+      ...challengeForDay(day),
+      entries: entries.length,
+      entered: me ? entries.some((i) => i.pid === me) : false,
+    });
   });
 
   // ---- Publish / unpublish ----------------------------------------------------
@@ -248,8 +270,14 @@ export function registerSocialRoutes(app: Express): void {
       saveProfile(who.pid, profile);
     }
     let feed = await loadFeed();
+    const enterChallenge = publish && req.body?.challenge === true;
     if (publish) {
-      if (!feed.some((i) => i.id === trackId)) {
+      const existing = feed.find((i) => i.id === trackId);
+      if (existing && enterChallenge && existing.challenge !== lagosDayOf()) {
+        existing.challenge = lagosDayOf();
+        saveFeed(feed);
+      }
+      if (!existing) {
         const hostedCover = /^https?:\/\//.test(track.coverUrl);
         const item: FeedItem = {
           id: track.id,
@@ -266,6 +294,7 @@ export function registerSocialRoutes(app: Express): void {
           likeCount: 0,
           commentCount: 0,
           plays: 0,
+          ...(enterChallenge ? { challenge: lagosDayOf() } : {}),
         };
         feed = [item, ...feed];
         const social = await loadSocial(trackId);
