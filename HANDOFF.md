@@ -78,6 +78,20 @@ Already in the app before this work (do not rebuild): lyrics with metatags, imag
 - To open payments earlier or later, set `PAYMENTS_START_DATE` (ISO date with offset, for example `2027-02-02T00:00:00+01:00`) in the host's settings.
 - If you sandbox-test in a cloud container, Google hosts (Firebase, fonts) may be blocked, so the studio sits behind the sign-in wall. Mount a component on its own in Playwright (see how earlier checks imported `/src/components/*.tsx` through the Vite dev server).
 
+## Research: what Suno and BandLab offer now (checked 2026-12-22)
+Suno: v6 models (Sep 2026) with natural-language song editing and combining parts from several songs; Sample + Mashup (Jan 2026); Voices (sing in your own voice), Custom Models, My Taste (v5.5, Mar 2026); Studio 2.0 (Aug 2026): MIDI record/edit, wavetable synth, automation, take lanes, stem export; Creative Sliders (weirdness, structure, reference strength); Visuals (song to video / lyric video, Nov 2026); Daily Song Challenge; shareable workspaces and Personas; MCP.
+BandLab: 250K+ royalty-free Sounds with weekly claims; Sampler and Looper; SongStarter (AI ideas) and Palette (AI loop matching); 4-stem Splitter free; Voice Cleaner, AutoMix, Audio-to-MIDI, AI voice changer (17 voices); Retune note-level vocal tuning (Aug 2026) and AutoPitch; Mastering with 11-level intensity and extra presets (Sep 2026); global Distribution; social feed.
+
+### Gaps that can be built free (recommended order)
+1. Mastering intensity slider (Web Audio, small change to MasterPanel).
+2. Creative sliders on Create: weirdness, structure, reference strength (prompt shaping for Lyria; FrostSynth parameters).
+3. Lyric video / visualizer export (canvas + MediaRecorder in the browser, no server cost) = Suno Visuals.
+4. Free sound library: CC0 loops and one-shots, plus FrostSynth-rendered packs = BandLab Sounds.
+5. Voice Cleaner (noise gate + filters in Web Audio) and simple pitch correction (AutoPitch-style, key snapping).
+6. MIDI: Web MIDI keyboard input, piano roll, built-in synth = Studio 2.0 / BandLab instruments.
+7. Sample + Mashup: pick a slice of a song or upload, feed it as an audio reference.
+Not possible on free tools: Custom Models (training), true voice cloning, paid distribution APIs.
+
 ## Parity checklist vs the two apps
 Suno: create from prompt/lyrics Y, extend Y, stems Y, covers Y (new), personas Y (style-based, not voice cloning), remaster NO, sounds NO, voices (own-voice singing) NO, workspaces Y, shared workspaces NO, mobile app Y (PWA), daily challenge Y (new), custom models NO.
 BandLab: multitrack studio Y, instruments partial, drum machine Y, effects Y, mastering Y (new), splitter Y (AI stems), sound library NO, social feed Y (new), follow/comment/playlists Y (new), collaboration NO, distribution NO, mobile Y (PWA).
