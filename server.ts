@@ -6,6 +6,8 @@ import multer from "multer";
 import path from "path";
 import { GoogleGenAI } from "@google/genai";
 import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
+import { registerPersonaRoutes } from "./server/personas.ts";
+import { buildEditPrompt, EDIT_KINDS, type EditKind } from "./server/editPrompts.ts";
 import {
   renderScoreToWav,
   type MusicalScore,
@@ -1435,6 +1437,7 @@ async function resolveExtendedDurationAccess(req: Request, state: StudioState): 
 }
 
 registerSocialRoutes(app);
+registerPersonaRoutes(app);
 
 // Public listening link for community songs. The owner is looked up here, so
 // no account id ever appears in a link.
@@ -4278,14 +4281,7 @@ app.post("/api/tracks/:id/edit", async (req: Request, res: Response) => {
       return;
     }
 
-    const editType: "extend" | "inpaint" | "stem" | "lyrics" = [
-      "extend",
-      "inpaint",
-      "stem",
-      "lyrics",
-    ].includes(req.body?.editType)
-      ? req.body.editType
-      : "extend";
+    const editType: EditKind = EDIT_KINDS.includes(req.body?.editType) ? req.body.editType : "extend";
     const instruction =
       typeof req.body?.instruction === "string" ? req.body.instruction.trim().slice(0, 2000) : "";
     const startTime =
@@ -4301,25 +4297,11 @@ app.post("/api/tracks/:id/edit", async (req: Request, res: Response) => {
       return;
     }
 
-    let prompt = instruction;
-    let editSummary = "Edited version";
-    if (editType === "extend") {
-      prompt =
-        direction === "prepend"
-          ? `Prepend a new opening section before the start of the song: ${instruction}`
-          : `Extend the song seamlessly from the end: ${instruction}`;
-      editSummary = direction === "prepend" ? "Prepended intro" : "Extended song";
-    } else if (editType === "inpaint") {
-      const range = startTime && endTime ? `Between ${startTime} and ${endTime}, ` : "";
-      prompt = `${range}${instruction}`;
-      editSummary = startTime && endTime ? `Replaced ${startTime}–${endTime}` : "Section replaced";
-    } else if (editType === "stem") {
-      prompt = instruction;
-      editSummary = "Stem edit";
-    } else if (editType === "lyrics") {
-      prompt = `Update the vocals and lyrics while preserving the musical arrangement: ${instruction}`;
-      editSummary = "Lyric edit";
-    }
+    const { prompt, summary: editSummary } = buildEditPrompt(editType, instruction, {
+      startTime,
+      endTime,
+      direction,
+    });
 
     const interaction = await mediaBetaAi.interactions.create({
       model: "lyria-4",

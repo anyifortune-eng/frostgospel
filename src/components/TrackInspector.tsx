@@ -6,6 +6,7 @@ import {
   Heart,
   Image as ImageIcon,
   Loader2,
+  Mic2,
   Pause,
   Play,
   Share2,
@@ -458,6 +459,7 @@ export function TrackInspector({
                       { id: "inpaint", label: "Replace section", icon: Scissors },
                       { id: "stem", label: "Stems / remix", icon: Sliders },
                       { id: "lyrics", label: "Edit lyrics", icon: Copy },
+                      { id: "cover", label: "Make a cover", icon: Mic2 },
                     ] as const
                   ).map((item) => {
                     const Icon = item.icon;
@@ -543,6 +545,8 @@ export function TrackInspector({
                       ? "What should replace this section?"
                       : editType === "stem"
                       ? "Describe the stem change"
+                      : editType === "cover"
+                      ? "What new style should this song be re-recorded in?"
                       : "New or updated lyrics"}
                   </label>
                   <textarea
@@ -557,6 +561,8 @@ export function TrackInspector({
                         ? "Replace the synth lead with an expressive Hammond B3 organ solo..."
                         : editType === "stem"
                         ? "Add stacked choir harmonies in the final chorus or isolate the lead vocal..."
+                        : editType === "cover"
+                        ? "Afrobeats with talking drum and bright guitar, call-and-response vocals..."
                         : "Enter the revised lyrics to sing over the same arrangement..."
                     }
                     className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-[#E6ECF5] placeholder:text-slate-600 focus:border-[#7DD3FC]/50 focus:outline-none resize-none leading-relaxed"

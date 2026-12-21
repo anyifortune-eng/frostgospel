@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:social": "tsx server/social.test.ts"
+    "test:social": "tsx server/social.test.ts",
+    "test:personas": "tsx server/personas.test.ts",
+    "test": "npm run test:social && npm run test:personas"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

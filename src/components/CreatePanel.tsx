@@ -22,6 +22,7 @@ import {
   PRO_MAX_DURATION_SEC,
 } from "../lib/duration";
 import { readJsonResponse } from "../lib/safeJson";
+import { PersonaBar } from "./PersonaBar";
 import {
   DELIVERY_METATAGS,
   STRUCTURE_METATAGS,
@@ -666,6 +667,12 @@ export function CreatePanel({
             </div>
 
             {/* Style of Music */}
+            <PersonaBar
+              stylePrompt={composer.stylePrompt}
+              excludeStyles={composer.excludeStyles}
+              vocalGender={composer.vocalGender}
+              onApply={(patch) => setComposer((prev) => ({ ...prev, ...patch }))}
+            />
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
