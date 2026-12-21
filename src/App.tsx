@@ -87,6 +87,8 @@ Every waiting heart is made as one`,
   vocalGender: "choir",
   weirdness: 40,
   styleInfluence: 75,
+  structure: 60,
+  referenceStrength: 60,
   durationTarget: "90 seconds",
   outputFormat: "wav",
   model: "frost-synth",
@@ -580,6 +582,7 @@ export default function App() {
           vocalGender: composer.vocalGender,
           weirdness: composer.weirdness,
           styleInfluence: composer.styleInfluence,
+          structure: composer.structure,
           durationTarget: composer.durationTarget,
           outputFormat: formatToUse,
           model: modelToUse,
@@ -744,6 +747,7 @@ export default function App() {
       form.append("outputFormat", composer.outputFormat);
       form.append("workspaceId", composer.workspaceId);
       form.append("generateCover", String(composer.generateCover));
+      form.append("referenceStrength", String(composer.referenceStrength));
 
       const res = await fetch("/api/tracks/generate-reference", {
         method: "POST",

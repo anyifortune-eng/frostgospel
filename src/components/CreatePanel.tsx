@@ -48,6 +48,10 @@ export interface ComposerState {
   vocalGender: VocalGender;
   weirdness: number;
   styleInfluence: number;
+  /** 0 = free-flowing, 100 = clear verse/chorus sections. */
+  structure: number;
+  /** Reference mode: how closely to follow the uploaded clip (0-100). */
+  referenceStrength: number;
   durationTarget: string;
   outputFormat: OutputFormat;
   model: ModelChoice;
@@ -864,6 +868,35 @@ export function CreatePanel({
               Upload a <strong className="text-white">purely instrumental</strong> MP3 or WAV clip (3 seconds to 5 minutes) to arrange a full song or new instrumentation around it. Clips containing vocals are not supported as reference uploads.
             </div>
 
+            <div className="grid grid-cols-1 gap-4">
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-slate-400">Reference strength</span>
+                        <span className="font-mono tabular-nums text-slate-300">
+                          {composer.referenceStrength}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={composer.referenceStrength}
+                        aria-label="Reference strength"
+                        onChange={(e) =>
+                          setComposer((prev) => ({
+                            ...prev,
+                            referenceStrength: Number(e.target.value),
+                          }))
+                        }
+                        className="studio-slider w-full"
+                      />
+                      <div className="flex justify-between text-[10px] text-slate-500">
+                        <span>Loose inspiration</span>
+                        <span>Follow closely</span>
+                      </div>
+                    </div>
+            </div>
+
             <div className="space-y-2">
               <label className="text-xs font-medium text-slate-300">
                 Instrumental reference file
@@ -1196,6 +1229,32 @@ export function CreatePanel({
                         }
                         className="studio-slider w-full"
                       />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-slate-400">Structure</span>
+                        <span className="font-mono tabular-nums text-slate-300">
+                          {composer.structure}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={composer.structure}
+                        aria-label="Structure"
+                        onChange={(e) =>
+                          setComposer((prev) => ({
+                            ...prev,
+                            structure: Number(e.target.value),
+                          }))
+                        }
+                        className="studio-slider w-full"
+                      />
+                      <div className="flex justify-between text-[10px] text-slate-500">
+                        <span>Free-flowing</span>
+                        <span>Clear verse & chorus</span>
+                      </div>
                     </div>
                   </div>
                 </>

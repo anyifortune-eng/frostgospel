@@ -716,6 +716,8 @@ function buildMusicPrompt(params: {
   vocalGender: string;
   weirdness: number;
   styleInfluence: number;
+  /** 0 = free-flowing, 100 = clear verse/chorus/bridge sections. */
+  structure?: number;
   durationTarget: string;
 }): string {
   const parts: string[] = [];
@@ -773,6 +775,13 @@ function buildMusicPrompt(params: {
     parts.push("Interpret the style description loosely with creative genre-blending freedom.");
   }
 
+  const structure = typeof params.structure === "number" ? params.structure : 50;
+  if (structure >= 70) {
+    parts.push("Song form: clear, well-defined sections (intro, verse, pre-chorus, chorus, bridge, outro) with strong repeated hooks.");
+  } else if (structure <= 30) {
+    parts.push("Song form: free-flowing and through-composed, evolving naturally without rigid verse/chorus repetition.");
+  }
+
   if (params.weirdness >= 75) {
     parts.push("Experimental arrangement with unconventional chord progressions, textures, and bold dynamic shifts.");
   } else if (params.weirdness <= 25) {
@@ -788,6 +797,19 @@ function buildMusicPrompt(params: {
   }
 
   return parts.join("\n\n");
+}
+
+/** Reads a 0-100 slider value. 0 is a real choice, so it must not fall back to the default. */
+function readPercent(value: unknown, fallback: number): number {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : typeof value === "number" ? value : NaN;
+  return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : fallback;
+}
+
+/** How closely a new song should follow an uploaded reference clip. */
+function referenceStrengthText(strength: number): string {
+  if (strength >= 75) return "Follow the reference very closely: keep its exact chord progression, groove, tempo and instrument character, only polishing and adding light layers.";
+  if (strength <= 30) return "Use the reference only as loose inspiration: borrow its mood and key, but feel free to change the rhythm, instruments and arrangement.";
+  return "Keep the reference's progression and tempo, while adding fresh instrumentation and arrangement around it.";
 }
 
 function deriveTitle(title: string | undefined, styleOrDesc: string, fallback = "Untitled Session"): string {
@@ -2631,8 +2653,9 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
     )
       ? body.vocalGender
       : "auto";
-    const weirdness = Math.max(0, Math.min(100, Number(body.weirdness) || 40));
-    const styleInfluence = Math.max(0, Math.min(100, Number(body.styleInfluence) || 70));
+    const weirdness = readPercent(body.weirdness, 40);
+    const styleInfluence = readPercent(body.styleInfluence, 70);
+    const structure = readPercent(body.structure, 50);
     const durationTarget = typeof body.durationTarget === "string" ? body.durationTarget : "auto";
     const requestedModel =
       body.model === "frost-synth"
@@ -2858,6 +2881,7 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
       vocalGender,
       weirdness,
       styleInfluence,
+      structure,
       durationTarget,
     });
 
@@ -3861,8 +3885,9 @@ app.post("/api/tracks/generate", async (req: Request, res: Response) => {
     )
       ? body.vocalGender
       : "auto";
-    const weirdness = Math.max(0, Math.min(100, Number(body.weirdness) || 40));
-    const styleInfluence = Math.max(0, Math.min(100, Number(body.styleInfluence) || 70));
+    const weirdness = readPercent(body.weirdness, 40);
+    const styleInfluence = readPercent(body.styleInfluence, 70);
+    const structure = readPercent(body.structure, 50);
     const durationTarget = typeof body.durationTarget === "string" ? body.durationTarget : "auto";
     const requestedModel = body.model === "lyria-3-clip-preview" ? "lyria-3-clip-preview" : "lyria-4";
     const outputFormat: "mp3" | "wav" =
@@ -3903,6 +3928,7 @@ app.post("/api/tracks/generate", async (req: Request, res: Response) => {
       vocalGender,
       weirdness,
       styleInfluence,
+      structure,
       durationTarget,
     });
 
@@ -4157,6 +4183,8 @@ app.post(
         typeof req.body?.prompt === "string" && req.body.prompt.trim()
           ? req.body.prompt.trim().slice(0, 1800)
           : "Keep this instrumental progression on its timeline and arrange a lush, polished studio track around it.";
+      const referenceStrength = readPercent(req.body?.referenceStrength, 60);
+      const promptWithStrength = `${promptText}\n\nReference strength ${referenceStrength}/100: ${referenceStrengthText(referenceStrength)}`;
       const outputFormat: "mp3" | "wav" = req.body?.outputFormat === "wav" ? "wav" : "mp3";
       const workspaceId =
         typeof req.body?.workspaceId === "string" ? req.body.workspaceId : "default";
@@ -4180,7 +4208,7 @@ app.post(
       const interaction = await mediaBetaAi.interactions.create({
         model: "lyria-4",
         input: [
-          { type: "text", text: promptText },
+          { type: "text", text: promptWithStrength },
           { type: "audio", uri: audioRef.uri, mime_type: refMimeType },
         ],
         stream: false,
