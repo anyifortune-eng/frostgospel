@@ -507,18 +507,7 @@ export function WelcomeFlow({
                 )}
               </form>
 
-              <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-3">
-                <span className="text-[11px] text-slate-500">Preview without an account</span>
-                <button
-                  type="button"
-                  onClick={onContinueAsGuest}
-                  disabled={isBusy}
-                  className="text-xs font-medium text-slate-200 hover:text-[#7DD3FC] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-                >
-                  <span>Continue as guest</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+
             </div>
           </div>
         </div>

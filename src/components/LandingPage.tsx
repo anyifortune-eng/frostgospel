@@ -366,18 +366,6 @@ export function LandingPage({
               >
                 Hear starter grooves
               </a>
-              {!authUser && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopPreviewAudio();
-                    onContinueAsGuest();
-                  }}
-                  className="text-sm font-medium text-slate-400 hover:text-white transition-colors whitespace-nowrap shrink-0"
-                >
-                  Continue as guest →
-                </button>
-              )}
             </div>
           </div>
 
