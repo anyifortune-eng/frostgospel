@@ -812,7 +812,7 @@ export function LandingPage({
           <div className="max-w-xl space-y-2">
             <p className="text-xs font-medium text-[#7DD3FC]">Access & plans</p>
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
-              Start free, expand when you need longer masters.
+              Everything is free until February 2, 2027.
             </h2>
           </div>
 
@@ -843,10 +843,11 @@ export function LandingPage({
               <div className="space-y-4">
                 <div className="flex items-baseline justify-between gap-4">
                   <h3 className="font-display text-lg font-semibold text-white">Pro Weekly</h3>
-                  <span className="font-mono tabular-nums text-xl font-bold text-[#7DD3FC]">Weekly</span>
+                  <span className="font-mono tabular-nums text-sm font-bold text-[#7DD3FC]">Opens Feb 2, 2027</span>
                 </div>
                 <p className="text-xs text-slate-400">For choir directors, producers, and full releases</p>
                 <div className="pt-3 border-t border-white/[0.07] space-y-2 text-xs text-slate-300">
+                  <p className="text-[#BAE6FD]">Paid plans open February 2, 2027. Free until then.</p>
                   <p>Expanded weekly credit allowance & promo code support</p>
                   <p>Extended song length up to 10:00 (minutes & seconds)</p>
                   <p>Full WAV, FLAC & MP3 studio master downloads</p>
@@ -857,7 +858,7 @@ export function LandingPage({
                 onClick={handlePrimaryEntry}
                 className="w-full h-10 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold transition-colors whitespace-nowrap"
               >
-                {authUser ? "Open studio & billing" : "Sign in to get started"}
+                {authUser ? "Open studio" : "Start free today"}
               </button>
             </div>
           </div>

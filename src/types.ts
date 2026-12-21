@@ -76,6 +76,10 @@ export interface BillingStatus {
   paymentProvider: "paystack" | "flutterwave" | "monnify" | "opay" | "demo";
   /** Payment options that are switched on (keys added on the server). */
   providers?: Array<"paystack" | "flutterwave" | "monnify" | "opay">;
+  /** False until the launch date: nobody can pay yet. */
+  paymentsOpen?: boolean;
+  paymentsOpensAt?: string;
+  daysUntilPayments?: number;
 }
 
 export interface AdminStats {

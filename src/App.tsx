@@ -27,6 +27,8 @@ import { usePwaInstall } from "./lib/pwa";
 import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { BillingModal } from "./components/BillingModal";
+import { LaunchReminder } from "./components/LaunchReminder";
+import { ProComingSoon } from "./components/ProComingSoon";
 import { CreatePanel, type ComposerState } from "./components/CreatePanel";
 import { ExploreView } from "./components/ExploreView";
 import { GoogleLogo } from "./components/GoogleLogo";
@@ -2094,7 +2096,10 @@ export default function App() {
       {toastOverlay}
 
       {/* Affordable Weekly Plan & Credits Modal */}
-      {showBillingModal && (
+      {showBillingModal && billing.paymentsOpen === false && (
+        <ProComingSoon billing={billing} onClose={() => setShowBillingModal(false)} />
+      )}
+      {showBillingModal && billing.paymentsOpen !== false && (
         <BillingModal
           billing={billing}
           defaultEmail={authUser?.email || settings?.adminEmail || ""}
@@ -2106,6 +2111,12 @@ export default function App() {
           onRedeemCode={handleRedeemCode}
         />
       )}
+
+      <LaunchReminder
+        paymentsOpen={billing.paymentsOpen !== false}
+        daysLeft={billing.daysUntilPayments}
+        onSeeDetails={() => setShowBillingModal(true)}
+      />
 
       {/* Standard Google & Email Sign-In Modal */}
       <AuthModal

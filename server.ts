@@ -7,6 +7,7 @@ import path from "path";
 import { GoogleGenAI } from "@google/genai";
 import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
 import { registerPersonaRoutes } from "./server/personas.ts";
+import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
 import { buildEditPrompt, EDIT_KINDS, type EditKind } from "./server/editPrompts.ts";
 import {
   renderScoreToWav,
@@ -350,6 +351,7 @@ function toPublicBilling(b: StoredBilling, settings: AdminSettings) {
     paystackEnabled,
     providers,
     paymentProvider: providers.length > 0 ? providers[0] : ("demo" as const),
+    ...launchInfo(),
   };
 }
 
@@ -1435,6 +1437,18 @@ async function resolveExtendedDurationAccess(req: Request, state: StudioState): 
     return false;
   }
 }
+
+// No payments before launch day (see server/launch.ts). Webhooks are left alone.
+app.post(
+  [
+    "/api/billing/activate",
+    "/api/billing/paystack/initialize",
+    "/api/billing/paystack/verify",
+    "/api/billing/checkout",
+    "/api/billing/confirm",
+  ],
+  requirePaymentsOpen
+);
 
 registerSocialRoutes(app);
 registerPersonaRoutes(app);
