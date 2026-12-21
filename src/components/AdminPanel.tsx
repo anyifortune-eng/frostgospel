@@ -122,6 +122,8 @@ export function AdminPanel({
 
   // Quick credit / promo / custom setting inputs
   const [grantAmount, setGrantAmount] = useState(10);
+  const [grantEmail, setGrantEmail] = useState("");
+  const [newPromoMaxUses, setNewPromoMaxUses] = useState(0);
   const [newPromoCode, setNewPromoCode] = useState("");
   const [newPromoCredits, setNewPromoCredits] = useState(20);
   const [newPromoPro, setNewPromoPro] = useState(false);
@@ -401,7 +403,7 @@ export function AdminPanel({
       const res = await fetch("/api/admin/grant-credits", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({ amount: grantAmount }),
+        body: JSON.stringify({ amount: grantAmount, email: grantEmail.trim() }),
       });
       const data = await readJsonResponse<{ error?: string; billing?: BillingStatus; message?: string }>(res);
       if (!res.ok) throw new Error(data.error || "Could not grant credits.");
@@ -432,6 +434,7 @@ export function AdminPanel({
           credits: newPromoCredits,
           grantWeeklyPro: newPromoPro,
           note: newPromoNote.trim(),
+          maxUses: newPromoMaxUses,
         }),
       });
       const data = await readJsonResponse<{ error?: string; promoCodes?: PromoCodeEntry[]; entry?: PromoCodeEntry }>(res);
@@ -989,6 +992,13 @@ export function AdminPanel({
                 <RefreshCw className="w-3.5 h-3.5 text-[#7DD3FC]" />
                 Refresh daily credits ({draft.dailyFreeCredits})
               </button>
+              <input
+                type="email"
+                value={grantEmail}
+                onChange={(e) => setGrantEmail(e.target.value)}
+                placeholder="User's email (leave empty for yourself)"
+                className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+              />
               <div className="flex items-center gap-2">
                 <input
                   type="number"
@@ -1173,6 +1183,17 @@ export function AdminPanel({
               placeholder="Optional redemption message"
               className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder:text-slate-600"
             />
+            <label className="flex items-center justify-between gap-2 text-xs text-slate-300">
+              <span>How many people can use it (0 = no limit)</span>
+              <input
+                type="number"
+                min={0}
+                max={100000}
+                value={newPromoMaxUses}
+                onChange={(e) => setNewPromoMaxUses(Math.max(0, Number(e.target.value) || 0))}
+                className="w-24 rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs font-mono text-white"
+              />
+            </label>
             <div className="flex items-center justify-between gap-2">
               <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
                 <input

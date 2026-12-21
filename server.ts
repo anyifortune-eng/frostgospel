@@ -10,6 +10,28 @@ import {
   type MusicalScore,
   type SynthInstrumentStyle,
 } from "./server/synthEngine.ts";
+import {
+  currentContext,
+  ensureLoaded,
+  flushWrites,
+  getCachedGlobal,
+  getCachedUser,
+  initStore,
+  listAllUsers,
+  loadUser,
+  requestContext,
+  saveGlobal,
+  saveUser,
+  storageBackendName,
+  type RequestContext,
+} from "./server/store.ts";
+import {
+  deleteMedia,
+  downloadUrl,
+  isHostedUrl,
+  isMediaHostConfigured,
+  uploadMedia,
+} from "./server/mediaHost.ts";
 
 // ============================================================================
 // Server-side Gemini Clients
@@ -82,6 +104,9 @@ interface StoredTrack {
   liked: boolean;
   pinned: boolean;
   createdAt: string;
+  /** Cloudinary ids, set once the files are stored permanently. */
+  audioPublicId?: string;
+  coverPublicId?: string;
 }
 
 interface PromoCodeEntry {
@@ -89,6 +114,9 @@ interface PromoCodeEntry {
   credits: number;
   grantWeeklyPro: boolean;
   note: string;
+  /** 0 or missing = unlimited. */
+  maxUses?: number;
+  uses?: number;
 }
 
 interface CustomSetting {
@@ -136,11 +164,9 @@ interface StudioState {
   promoCodes: PromoCodeEntry[];
 }
 
-const DEFAULT_PROMOS: PromoCodeEntry[] = [
-  { code: "FROSTFREE", credits: 25, grantWeeklyPro: false, note: "25 bonus song credits unlocked." },
-  { code: "WELCOME15", credits: 15, grantWeeklyPro: false, note: "15 bonus song credits unlocked." },
-  { code: "GOSPEL100", credits: 100, grantWeeklyPro: true, note: "100 weekly Pro credits unlocked." },
-];
+// Promo codes are created by the admin in the Admin Panel. None are built in,
+// because anything written here is public on GitHub.
+const DEFAULT_PROMOS: PromoCodeEntry[] = [];
 
 function getNextMidnightUtc(): string {
   const now = new Date();
@@ -203,10 +229,10 @@ function normalizeSettings(raw?: Partial<AdminSettings>): AdminSettings {
   };
 }
 
-function defaultBilling(settings: AdminSettings): StoredBilling {
+function defaultBilling(settings: AdminSettings, isOwnerAdmin = false): StoredBilling {
   return {
     plan: "free",
-    isAdmin: true,
+    isAdmin: isOwnerAdmin,
     creditsRemaining: settings.dailyFreeCredits,
     nextDailyResetAt: getNextMidnightUtc(),
     renewsAt: null,
@@ -220,7 +246,7 @@ function normalizeBilling(raw: Partial<StoredBilling> | undefined, settings: Adm
   let changed = false;
   const b: StoredBilling = {
     plan: raw?.plan === "pro_weekly" ? "pro_weekly" : "free",
-    isAdmin: typeof raw?.isAdmin === "boolean" ? raw.isAdmin : true,
+    isAdmin: typeof raw?.isAdmin === "boolean" ? raw.isAdmin : false,
     creditsRemaining:
       typeof raw?.creditsRemaining === "number" && Number.isFinite(raw.creditsRemaining)
         ? Math.max(0, Math.round(raw.creditsRemaining))
@@ -324,72 +350,157 @@ function ensureStorageDirs() {
   fs.mkdirSync(COVERS_DIR, { recursive: true });
 }
 
+function defaultWorkspaces(): StoredWorkspace[] {
+  const now = new Date().toISOString();
+  return [
+    { id: "default", name: "Main Studio", createdAt: now },
+    { id: "choir-sessions", name: "Choir Sessions", createdAt: now },
+  ];
+}
+
+function readGlobalParts() {
+  const g = (getCachedGlobal() || {}) as Partial<StudioState>;
+  return {
+    settings: normalizeSettings(g.settings),
+    customSettings: Array.isArray(g.customSettings) ? g.customSettings : [],
+    promoCodes: Array.isArray(g.promoCodes) ? g.promoCodes : [...DEFAULT_PROMOS],
+  };
+}
+
+/**
+ * The studio of whoever is making this request (see server/store.ts).
+ * Settings and promo codes are shared; everything else belongs to that user.
+ */
 function readState(): StudioState {
   ensureStorageDirs();
-  if (!fs.existsSync(STATE_FILE)) {
-    const settings = defaultSettings();
-    const initial: StudioState = {
-      workspaces: [
-        { id: "default", name: "Main Studio", createdAt: new Date().toISOString() },
-        { id: "choir-sessions", name: "Choir Sessions", createdAt: new Date().toISOString() },
-      ],
-      tracks: [],
-      billing: defaultBilling(settings),
-      settings,
-      customSettings: [],
-      promoCodes: [...DEFAULT_PROMOS],
-    };
-    fs.writeFileSync(STATE_FILE, JSON.stringify(initial, null, 2), "utf-8");
-    return initial;
-  }
-  try {
-    const raw = fs.readFileSync(STATE_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as Partial<StudioState>;
-    const workspaces =
-      Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0
-        ? parsed.workspaces
-        : [{ id: "default", name: "Main Studio", createdAt: new Date().toISOString() }];
-    let migratedTrackUrl = false;
-    const tracks = Array.isArray(parsed.tracks)
-      ? parsed.tracks.map((t) => {
-          let nextUrl = t.audioUrl;
-          if (typeof t.audioUrl === "string" && t.audioUrl.startsWith("/api/audio/") && t.id) {
-            nextUrl = `/api/tracks/${t.id}/audio`;
-            migratedTrackUrl = true;
-          }
-          return { ...t, audioUrl: nextUrl, downloads: typeof t.downloads === "number" ? t.downloads : 0 };
-        })
-      : [];
-    const settings = normalizeSettings(parsed.settings);
-    const { billing, changed } = normalizeBilling(parsed.billing, settings);
-    const customSettings = Array.isArray(parsed.customSettings) ? parsed.customSettings : [];
-    const promoCodes =
-      Array.isArray(parsed.promoCodes) && parsed.promoCodes.length > 0
-        ? parsed.promoCodes
-        : [...DEFAULT_PROMOS];
-    const result: StudioState = { workspaces, tracks, billing, settings, customSettings, promoCodes };
-    if (changed || migratedTrackUrl || !parsed.settings || !parsed.promoCodes || !Array.isArray(parsed.customSettings)) {
-      writeState(result);
-    }
-    return result;
-  } catch {
-    const settings = defaultSettings();
-    return {
-      workspaces: [{ id: "default", name: "Main Studio", createdAt: new Date().toISOString() }],
-      tracks: [],
-      billing: defaultBilling(settings),
-      settings,
-      customSettings: [],
-      promoCodes: [...DEFAULT_PROMOS],
-    };
-  }
+  const ctx = currentContext();
+  const { settings, customSettings, promoCodes } = readGlobalParts();
+  const u = getCachedUser(ctx.userKey) as Partial<StudioState> | null;
+  const workspaces =
+    u && Array.isArray(u.workspaces) && u.workspaces.length > 0 ? u.workspaces : defaultWorkspaces();
+  const tracks = u && Array.isArray(u.tracks)
+    ? u.tracks.map((t) => ({ ...t, downloads: typeof t.downloads === "number" ? t.downloads : 0 }))
+    : [];
+  const { billing, changed } = normalizeBilling(
+    u?.billing || defaultBilling(settings, ctx.isOwnerAdmin),
+    settings
+  );
+  // Unlimited mode only ever applies to the verified owner account.
+  if (!ctx.isOwnerAdmin) billing.isAdmin = false;
+  const result: StudioState = { workspaces, tracks, billing, settings, customSettings, promoCodes };
+  if (changed && u) writeState(result);
+  return result;
 }
 
 function writeState(state: StudioState) {
-  ensureStorageDirs();
-  const tmpFile = `${STATE_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(state, null, 2), "utf-8");
-  fs.renameSync(tmpFile, STATE_FILE);
+  const ctx = currentContext();
+  saveGlobal({
+    settings: state.settings,
+    customSettings: state.customSettings,
+    promoCodes: state.promoCodes,
+  });
+  if (ctx.userKey === "system" || ctx.userKey === "anon") return;
+  const prev = (getCachedUser(ctx.userKey) || {}) as Record<string, unknown>;
+  const prevBilling = prev.billing as Partial<StoredBilling> | undefined;
+  saveUser(ctx.userKey, {
+    ...prev,
+    workspaces: state.workspaces,
+    tracks: state.tracks,
+    // Only the owner's own requests may change the owner's unlimited flag.
+    billing: {
+      ...state.billing,
+      isAdmin: ctx.isOwnerAdmin ? state.billing.isAdmin : Boolean(prevBilling?.isAdmin),
+    },
+    email: ctx.email || (typeof prev.email === "string" ? prev.email : ""),
+    isGuest: ctx.isGuest,
+    updatedAt: new Date().toISOString(),
+  });
+  scheduleMediaSync(ctx.userKey);
+}
+
+// ============================================================================
+// Permanent media: upload new songs/covers to Cloudinary in the background
+// ============================================================================
+const mediaSyncRunning = new Set<string>();
+const mediaSyncAgain = new Set<string>();
+
+function scheduleMediaSync(userKey: string) {
+  if (!isMediaHostConfigured()) return;
+  setTimeout(() => void syncUserMedia(userKey), 25);
+}
+
+async function syncUserMedia(userKey: string): Promise<void> {
+  if (mediaSyncRunning.has(userKey)) {
+    mediaSyncAgain.add(userKey);
+    return;
+  }
+  mediaSyncRunning.add(userKey);
+  try {
+    const data = getCachedUser(userKey) as Partial<StudioState> | null;
+    const tracks = (data?.tracks || []) as StoredTrack[];
+    const patches = new Map<string, Partial<StoredTrack>>();
+    const toRemove: string[] = [];
+    for (const t of tracks) {
+      const patch: Partial<StoredTrack> = {};
+      if (!isHostedUrl(t.audioUrl) && t.audioFile) {
+        const local = path.join(AUDIO_DIR, path.basename(t.audioFile));
+        if (fs.existsSync(local)) {
+          try {
+            const hosted = await uploadMedia({
+              buffer: fs.readFileSync(local),
+              mime: t.mimeType || (t.format === "wav" ? "audio/wav" : "audio/mpeg"),
+              folder: `frostgospel/${userKey}/audio`,
+              publicId: t.id,
+            });
+            patch.audioUrl = hosted.url;
+            patch.audioPublicId = hosted.publicId;
+            toRemove.push(local);
+          } catch (err) {
+            console.warn("Song upload to Cloudinary failed:", err instanceof Error ? err.message : err);
+          }
+        }
+      }
+      if (typeof t.coverUrl === "string" && t.coverUrl.startsWith("/api/covers/")) {
+        const local = path.join(COVERS_DIR, path.basename(t.coverUrl));
+        if (fs.existsSync(local)) {
+          try {
+            const ext = path.extname(local).toLowerCase();
+            const hosted = await uploadMedia({
+              buffer: fs.readFileSync(local),
+              mime: ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg",
+              folder: `frostgospel/${userKey}/covers`,
+              publicId: `${t.id}_cover`,
+            });
+            patch.coverUrl = hosted.url;
+            patch.coverPublicId = hosted.publicId;
+            toRemove.push(local);
+          } catch (err) {
+            console.warn("Cover upload to Cloudinary failed:", err instanceof Error ? err.message : err);
+          }
+        }
+      }
+      if (Object.keys(patch).length > 0) patches.set(t.id, patch);
+    }
+    if (patches.size > 0) {
+      // Apply to the newest copy, in case the user changed something meanwhile.
+      const latest = (getCachedUser(userKey) || {}) as Record<string, unknown>;
+      const latestTracks = (Array.isArray(latest.tracks) ? latest.tracks : []) as StoredTrack[];
+      saveUser(userKey, {
+        ...latest,
+        tracks: latestTracks.map((t) => (patches.has(t.id) ? { ...t, ...patches.get(t.id) } : t)),
+      });
+      for (const file of toRemove) {
+        try {
+          fs.unlinkSync(file);
+        } catch {
+          // already gone
+        }
+      }
+    }
+  } finally {
+    mediaSyncRunning.delete(userKey);
+    if (mediaSyncAgain.delete(userKey)) void syncUserMedia(userKey);
+  }
 }
 
 function pickDefaultCover(styleText: string): string {
@@ -651,7 +762,11 @@ function deriveTitle(title: string | undefined, styleOrDesc: string, fallback = 
 }
 
 function toPublicTrack(track: StoredTrack) {
-  const { audioFile: _audioFile, ...rest } = track;
+  const { audioFile: _audioFile, audioPublicId: _a, coverPublicId: _c, ...rest } = track;
+  if (!isHostedUrl(rest.audioUrl) && rest.audioUrl.startsWith("/api/tracks/")) {
+    const owner = currentContext().userKey;
+    rest.audioUrl = `/api/tracks/${track.id}/audio?o=${encodeURIComponent(owner)}`;
+  }
   return rest;
 }
 
@@ -679,6 +794,128 @@ const imageUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 12 * 1024 * 1024 },
 });
+
+// ============================================================================
+// Who is calling? Signed-in users, guests, and the verified owner
+// ============================================================================
+const OWNER_EMAIL_FALLBACK = "anyifortune33@gmail.com";
+
+function ownerEmails(): Set<string> {
+  const fromEnv = (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const set = new Set<string>(fromEnv.length > 0 ? fromEnv : [OWNER_EMAIL_FALLBACK]);
+  const g = getCachedGlobal() as { settings?: Partial<AdminSettings> } | null;
+  const extra = g?.settings?.adminEmail;
+  if (typeof extra === "string" && extra.trim()) set.add(extra.trim().toLowerCase());
+  return set;
+}
+
+const tokenCache = new Map<string, { identity: VerifiedAdminIdentity; expiresAt: number }>();
+const GUEST_ID_RE = /^[a-zA-Z0-9-]{16,64}$/;
+
+async function resolveRequestContext(req: Request): Promise<RequestContext> {
+  const match = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+  if (match) {
+    const token = match[1].trim();
+    let identity: VerifiedAdminIdentity | null = null;
+    const cached = tokenCache.get(token);
+    if (cached && cached.expiresAt > Date.now()) {
+      identity = cached.identity;
+    } else {
+      identity = await verifyFirebaseIdToken(token).catch(() => null);
+      if (identity) {
+        if (tokenCache.size > 5000) tokenCache.clear();
+        tokenCache.set(token, { identity, expiresAt: Date.now() + 5 * 60 * 1000 });
+      }
+    }
+    if (identity) {
+      const email = identity.email.toLowerCase();
+      return {
+        userKey: `u_${identity.uid}`,
+        uid: identity.uid,
+        email,
+        emailVerified: identity.emailVerified,
+        isGuest: false,
+        isOwnerAdmin: identity.emailVerified && ownerEmails().has(email),
+      };
+    }
+  }
+  const guestId = req.headers["x-guest-id"];
+  if (typeof guestId === "string" && GUEST_ID_RE.test(guestId)) {
+    return {
+      userKey: `g_${guestId}`,
+      uid: null,
+      email: "",
+      emailVerified: false,
+      isGuest: true,
+      isOwnerAdmin: false,
+    };
+  }
+  return { userKey: "anon", uid: null, email: "", emailVerified: false, isGuest: true, isOwnerAdmin: false };
+}
+
+/** Features that cost money on your Gemini key need a signed-in account. */
+const MEMBER_ONLY_ROUTES: RegExp[] = [
+  /^\/api\/tracks\/generate$/,
+  /^\/api\/tracks\/generate-image$/,
+  /^\/api\/tracks\/generate-reference$/,
+  /^\/api\/tracks\/[a-zA-Z0-9_-]+\/(edit|cover)$/,
+  /^\/api\/lyrics\/generate$/,
+  /^\/api\/prompt\/enhance$/,
+  /^\/api\/studio\/(ai-mix|instruct)$/,
+  /^\/api\/billing\/(activate|cancel|redeem|paystack\/initialize|paystack\/verify)$/,
+];
+
+// Per-account limit on AI calls so one person can't drain the key.
+const AI_RATE_WINDOW_MS = 60 * 60 * 1000;
+const AI_RATE_MAX = Number(process.env.AI_REQUESTS_PER_HOUR) || 60;
+const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function takeAiRate(userKey: string): boolean {
+  const now = Date.now();
+  const b = aiRateBuckets.get(userKey);
+  if (!b || now > b.resetAt) {
+    aiRateBuckets.set(userKey, { count: 1, resetAt: now + AI_RATE_WINDOW_MS });
+    return true;
+  }
+  if (b.count >= AI_RATE_MAX) return false;
+  b.count += 1;
+  return true;
+}
+
+app.use("/api", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const ctx = await resolveRequestContext(req);
+    (req as Request & { fgCtx?: RequestContext }).fgCtx = ctx;
+    const fullPath = req.originalUrl.split("?")[0];
+    if (req.method === "POST" && MEMBER_ONLY_ROUTES.some((r) => r.test(fullPath))) {
+      if (!ctx.uid) {
+        res.status(401).json({
+          code: "SIGN_IN_REQUIRED",
+          error: "Please sign in to use this feature. Guests can make songs with the free FrostSynth engine.",
+        });
+        return;
+      }
+      if (!fullPath.startsWith("/api/billing/") && !ctx.isOwnerAdmin && !takeAiRate(ctx.userKey)) {
+        res.status(429).json({ error: "You've made a lot of AI requests this hour. Please wait a little and try again." });
+        return;
+      }
+    }
+    if (ctx.userKey !== "anon") await ensureLoaded(ctx.userKey);
+    requestContext.run(ctx, () => next());
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** Re-enters the caller's context after file uploads are parsed. */
+function keepContext(req: Request, _res: Response, next: NextFunction) {
+  const ctx = (req as Request & { fgCtx?: RequestContext }).fgCtx;
+  if (ctx) requestContext.run(ctx, () => next());
+  else next();
+}
 
 function inferSynthStyle(text: string): SynthInstrumentStyle {
   const s = text.toLowerCase();
@@ -1156,12 +1393,14 @@ async function resolveExtendedDurationAccess(req: Request, state: StudioState): 
 
 app.get("/api/state", (_req: Request, res: Response) => {
   const state = readState();
+  const ctx = currentContext();
   res.json({
     workspaces: state.workspaces,
     tracks: state.tracks.map(toPublicTrack),
     billing: toPublicBilling(state.billing, state.settings),
-    settings: state.settings,
+    settings: ctx.isOwnerAdmin ? state.settings : { ...state.settings, adminEmail: "" },
     customSettings: state.customSettings,
+    account: { signedIn: Boolean(ctx.uid), isGuest: ctx.isGuest, storage: storageBackendName() },
   });
 });
 
@@ -1176,9 +1415,30 @@ app.get("/api/admin/overview", async (req: Request, res: Response) => {
     customSettings: state.customSettings,
     billing: toPublicBilling(state.billing, state.settings),
     promoCodes: state.promoCodes,
-    stats: computeAdminStats(state),
+    stats: await computeAllUsersStats(state),
   });
 });
+
+async function computeAllUsersStats(state: StudioState) {
+  const users = await listAllUsers();
+  const allTracks: StoredTrack[] = [];
+  let signedInUsers = 0;
+  let guestUsers = 0;
+  let proUsers = 0;
+  for (const u of users) {
+    if (u.key.startsWith("u_")) signedInUsers += 1;
+    else if (u.key.startsWith("g_")) guestUsers += 1;
+    const d = u.data as Partial<StudioState>;
+    if (Array.isArray(d.tracks)) allTracks.push(...(d.tracks as StoredTrack[]));
+    if (d.billing?.plan === "pro_weekly") proUsers += 1;
+  }
+  return {
+    ...computeAdminStats({ ...state, tracks: allTracks }),
+    signedInUsers,
+    guestUsers,
+    proUsers,
+  };
+}
 
 app.patch("/api/admin/settings", async (req: Request, res: Response) => {
   const admin = await requireVerifiedAdmin(req, res);
@@ -1276,12 +1536,41 @@ app.post("/api/admin/grant-credits", async (req: Request, res: Response) => {
   const admin = await requireVerifiedAdmin(req, res);
   if (!admin) return;
   const amount = Math.max(1, Math.min(1000, Math.round(Number(req.body?.amount) || 10)));
+  const targetEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (targetEmail && targetEmail !== currentContext().email) {
+    const users = await listAllUsers();
+    const target = users.find((u) => u.key.startsWith("u_") && u.data.email === targetEmail);
+    if (!target) {
+      res.status(404).json({ error: `No FrostGospel account found for ${targetEmail}. They need to sign in once first.` });
+      return;
+    }
+    await loadUser(target.key);
+    const targetCtx: RequestContext = {
+      userKey: target.key,
+      uid: target.key.slice(2),
+      email: targetEmail,
+      emailVerified: true,
+      isGuest: false,
+      isOwnerAdmin: false,
+    };
+    requestContext.run(targetCtx, () => {
+      const st = readState();
+      st.billing.creditsRemaining += amount;
+      writeState(st);
+    });
+    const mine = readState();
+    res.json({
+      billing: toPublicBilling(mine.billing, mine.settings),
+      message: `Added ${amount} song credits to ${targetEmail}.`,
+    });
+    return;
+  }
   const state = readState();
   state.billing.creditsRemaining += amount;
   writeState(state);
   res.json({
     billing: toPublicBilling(state.billing, state.settings),
-    message: `Added ${amount} song credits.`,
+    message: `Added ${amount} song credits to your account.`,
   });
 });
 
@@ -1304,7 +1593,8 @@ app.post("/api/admin/promos", async (req: Request, res: Response) => {
     res.status(400).json({ error: `Promo code ${code} already exists.` });
     return;
   }
-  const entry: PromoCodeEntry = { code, credits, grantWeeklyPro, note };
+  const maxUses = Math.max(0, Math.min(100000, Math.round(Number(req.body?.maxUses) || 0)));
+  const entry: PromoCodeEntry = { code, credits, grantWeeklyPro, note, maxUses, uses: 0 };
   state.promoCodes.unshift(entry);
   writeState(state);
   res.status(201).json({ promoCodes: state.promoCodes, entry });
@@ -1737,40 +2027,25 @@ function applyProWeeklyUpgrade(state: StudioState, reference?: string) {
   }
 }
 
-app.post("/api/billing/activate", async (req: Request, res: Response) => {
-  const state = readState();
-  if (isPaystackConfigured()) {
-    const authHeader = req.headers.authorization || "";
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    let verifiedAdmin = false;
-    if (match && state.billing.isAdmin) {
-      try {
-        const identity = await verifyFirebaseIdToken(match[1].trim());
-        const allowedEmails = new Set([
-          "anyifortune33@gmail.com",
-          state.settings.adminEmail.toLowerCase(),
-        ]);
-        verifiedAdmin = Boolean(
-          identity && identity.emailVerified && allowedEmails.has(identity.email.toLowerCase())
-        );
-      } catch {
-        verifiedAdmin = false;
-      }
-    }
-    if (!verifiedAdmin) {
-      res.status(402).json({
-        error: "Please complete checkout with Paystack to activate the Pro Weekly Pass.",
-      });
-      return;
-    }
+app.post("/api/billing/activate", (_req: Request, res: Response) => {
+  // Pro is only unlocked by a verified payment or a promo code.
+  // The verified owner may switch it on to test the Pro experience.
+  if (!currentContext().isOwnerAdmin) {
+    res.status(402).json({
+      error: isPaystackConfigured()
+        ? "Please complete checkout to activate the Pro Weekly Pass."
+        : "Payments aren't switched on yet. Please check back soon.",
+    });
+    return;
   }
+  const state = readState();
   state.billing.plan = "pro_weekly";
   state.billing.creditsRemaining = state.settings.weeklyProLimit;
   state.billing.renewsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   writeState(state);
   res.json({
     billing: toPublicBilling(state.billing, state.settings),
-    message: `Pro Weekly Pass activated — ${state.settings.weeklyProLimit} song credits loaded.`,
+    message: `Pro Weekly Pass activated (owner test) — ${state.settings.weeklyProLimit} song credits loaded.`,
   });
 });
 
@@ -1813,6 +2088,7 @@ app.post("/api/billing/paystack/initialize", async (req: Request, res: Response)
           plan: "pro_weekly",
           app: "FrostGospel",
           weeklyLimit: state.settings.weeklyProLimit,
+          userKey: currentContext().userKey,
         },
       }),
     });
@@ -1884,7 +2160,13 @@ app.post("/api/billing/paystack/verify", async (req: Request, res: Response) => 
     const payload = (await verifyRes.json().catch(() => ({}))) as {
       status?: boolean;
       message?: string;
-      data?: { status?: string; amount?: number; currency?: string; reference?: string };
+      data?: {
+        status?: string;
+        amount?: number;
+        currency?: string;
+        reference?: string;
+        metadata?: { userKey?: string } | string | null;
+      };
     };
 
     if (!verifyRes.ok || !payload.status || !payload.data) {
@@ -1907,6 +2189,11 @@ app.post("/api/billing/paystack/verify", async (req: Request, res: Response) => 
       return;
     }
 
+    const paidFor = paystackUserKey(tx.metadata);
+    if (paidFor && paidFor !== currentContext().userKey) {
+      res.status(403).json({ error: "This payment belongs to a different FrostGospel account." });
+      return;
+    }
     const state = readState();
     if (!state.billing.verifiedReferences?.includes(reference)) {
       applyProWeeklyUpgrade(state, reference);
@@ -1925,7 +2212,7 @@ app.post("/api/billing/paystack/verify", async (req: Request, res: Response) => 
 });
 
 // Paystack Webhook (HMAC-SHA512 signed server-to-server confirmation)
-app.post("/api/billing/paystack/webhook", (req: Request & { rawBody?: Buffer }, res: Response) => {
+app.post("/api/billing/paystack/webhook", async (req: Request & { rawBody?: Buffer }, res: Response) => {
   const secretKey = process.env.PAYSTACK_SECRET_KEY?.trim();
   if (!secretKey) {
     res.status(503).json({ error: "Webhook secret not configured." });
@@ -1948,26 +2235,64 @@ app.post("/api/billing/paystack/webhook", (req: Request & { rawBody?: Buffer }, 
 
   const event = req.body as {
     event?: string;
-    data?: { status?: string; reference?: string; amount?: number; currency?: string };
+    data?: {
+      status?: string;
+      reference?: string;
+      amount?: number;
+      currency?: string;
+      metadata?: { userKey?: string } | string | null;
+    };
   };
 
-  if (event?.event === "charge.success" && event.data?.reference && event.data.status === "success") {
+  const userKey = paystackUserKey(event?.data?.metadata);
+  if (
+    event?.event === "charge.success" &&
+    event.data?.reference &&
+    event.data.status === "success" &&
+    userKey &&
+    userKey.startsWith("u_")
+  ) {
     const ref = event.data.reference;
-    const state = readState();
-    const expectedKobo = Math.round(state.settings.weeklyProPriceNgn * 100);
-    if (
-      event.data.currency === "NGN" &&
-      typeof event.data.amount === "number" &&
-      event.data.amount >= expectedKobo &&
-      !state.billing.verifiedReferences?.includes(ref)
-    ) {
-      applyProWeeklyUpgrade(state, ref);
-      writeState(state);
-    }
+    const data = event.data;
+    await loadUser(userKey);
+    const payerCtx: RequestContext = {
+      userKey,
+      uid: userKey.slice(2),
+      email: "",
+      emailVerified: true,
+      isGuest: false,
+      isOwnerAdmin: false,
+    };
+    requestContext.run(payerCtx, () => {
+      const state = readState();
+      const expectedKobo = Math.round(state.settings.weeklyProPriceNgn * 100);
+      if (
+        data.currency === "NGN" &&
+        typeof data.amount === "number" &&
+        data.amount >= expectedKobo &&
+        !state.billing.verifiedReferences?.includes(ref)
+      ) {
+        applyProWeeklyUpgrade(state, ref);
+        writeState(state);
+      }
+    });
   }
 
   res.sendStatus(200);
 });
+
+function paystackUserKey(metadata: unknown): string {
+  let m = metadata;
+  if (typeof m === "string") {
+    try {
+      m = JSON.parse(m);
+    } catch {
+      return "";
+    }
+  }
+  const key = (m as { userKey?: unknown } | null)?.userKey;
+  return typeof key === "string" && /^[gu]_[a-zA-Z0-9_-]{1,128}$/.test(key) ? key : "";
+}
 
 app.post("/api/billing/cancel", (_req: Request, res: Response) => {
   const state = readState();
@@ -1996,6 +2321,11 @@ app.post("/api/billing/redeem", (req: Request, res: Response) => {
     res.status(400).json({ error: `Promo code ${code} has already been redeemed.` });
     return;
   }
+  if (perk.maxUses && (perk.uses || 0) >= perk.maxUses) {
+    res.status(400).json({ error: `Promo code ${code} has been fully used up.` });
+    return;
+  }
+  perk.uses = (perk.uses || 0) + 1;
   state.billing.redeemedCodes.push(code);
   state.billing.creditsRemaining += perk.credits;
   if (perk.grantWeeklyPro) {
@@ -2069,7 +2399,21 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
         ? "wav"
         : "mp3";
     const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId : "default";
-    const shouldGenerateCover = Boolean(body.generateCover);
+    const callerCtx = currentContext();
+    if (requestedModel !== "frost-synth" && !callerCtx.uid) {
+      sendEvent("error", {
+        code: "SIGN_IN_REQUIRED",
+        message: "Sign in to use Lyria. Guests can make songs with the free FrostSynth engine.",
+      });
+      res.end();
+      return;
+    }
+    if (requestedModel !== "frost-synth" && !callerCtx.isOwnerAdmin && !takeAiRate(callerCtx.userKey)) {
+      sendEvent("error", { code: "RATE_LIMITED", message: "Too many requests this hour. Please try again soon." });
+      res.end();
+      return;
+    }
+    const shouldGenerateCover = Boolean(body.generateCover) && Boolean(callerCtx.uid);
 
     const parsedDuration = parseTargetDuration(durationTarget);
     if (!parsedDuration.isAuto && parsedDuration.secondsTotal > FREE_MAX_DURATION_SEC) {
@@ -2489,6 +2833,8 @@ app.delete("/api/tracks/:id", (req: Request, res: Response) => {
   }
   const [removed] = state.tracks.splice(idx, 1);
   writeState(state);
+  if (removed.audioPublicId) void deleteMedia(removed.audioPublicId, "video");
+  if (removed.coverPublicId) void deleteMedia(removed.coverPublicId, "image");
   try {
     const audioPath = path.join(AUDIO_DIR, path.basename(removed.audioFile));
     if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
@@ -2504,16 +2850,49 @@ app.delete("/api/tracks/:id", (req: Request, res: Response) => {
 });
 
 // Binary Range-enabled Audio Streaming & Download
-app.get("/api/tracks/:id/audio", (req: Request, res: Response) => {
+app.get("/api/tracks/:id/audio", async (req: Request, res: Response) => {
   const id = String(req.params.id);
   if (!SAFE_ID_RE.test(id)) {
     res.status(400).send("Invalid track ID");
     return;
   }
+  // <audio> tags can't send sign-in headers, so links carry the owner (?o=).
+  // Track ids are long random values, so links can't be guessed.
+  const ownerKey = typeof req.query.o === "string" ? req.query.o : currentContext().userKey;
+  if (!(await loadUser(ownerKey))) {
+    res.status(404).send("Track not found");
+    return;
+  }
+  const ownerCtx: RequestContext = {
+    userKey: ownerKey,
+    uid: null,
+    email: "",
+    emailVerified: false,
+    isGuest: ownerKey.startsWith("g_"),
+    isOwnerAdmin: false,
+  };
+  requestContext.run(ownerCtx, () => streamTrackAudio(req, res, id));
+});
+
+function streamTrackAudio(req: Request, res: Response, id: string) {
   const state = readState();
   const track = state.tracks.find((t) => t.id === id);
   if (!track) {
     res.status(404).send("Track not found");
+    return;
+  }
+  if (isHostedUrl(track.audioUrl)) {
+    if (req.query.download === "1") {
+      if (!state.settings.allowDownloads) {
+        res.status(403).send("Downloads are temporarily paused by the admin.");
+        return;
+      }
+      track.downloads = (track.downloads || 0) + 1;
+      writeState(state);
+      res.redirect(302, downloadUrl(track.audioUrl));
+      return;
+    }
+    res.redirect(302, track.audioUrl);
     return;
   }
   const audioPath = path.join(AUDIO_DIR, path.basename(track.audioFile));
@@ -2557,7 +2936,7 @@ app.get("/api/tracks/:id/audio", (req: Request, res: Response) => {
     res.setHeader("Content-Length", String(fileSize));
     fs.createReadStream(audioPath).pipe(res);
   }
-});
+}
 
 // Compatibility fallback for any legacy /api/audio/:filename URLs
 app.get("/api/audio/:filename", (req: Request, res: Response) => {
@@ -3132,6 +3511,7 @@ Return a JSON action plan using only valid values:
 app.post(
   "/api/studio/save-mix",
   audioUpload.single("audio"),
+  keepContext,
   (req: Request, res: Response) => {
     try {
       const file = req.file;
@@ -3366,6 +3746,7 @@ app.post("/api/tracks/generate", async (req: Request, res: Response) => {
 app.post(
   "/api/tracks/generate-image",
   imageUpload.single("image"),
+  keepContext,
   async (req: Request, res: Response) => {
     if (!requireApiKey(res)) return;
     try {
@@ -3494,6 +3875,7 @@ app.post(
 app.post(
   "/api/tracks/generate-reference",
   audioUpload.single("audio"),
+  keepContext,
   async (req: Request, res: Response) => {
     if (!requireApiKey(res)) return;
     try {
@@ -3853,6 +4235,31 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
 // ============================================================================
 async function startServer() {
   ensureStorageDirs();
+  const backendName = await initStore();
+  const legacyFile = path.join(DATA_DIR, "studio.json");
+  if (!getCachedGlobal() && fs.existsSync(legacyFile)) {
+    try {
+      const legacy = JSON.parse(fs.readFileSync(legacyFile, "utf-8")) as Partial<StudioState>;
+      const publicCodes = new Set(["FROSTFREE", "WELCOME15", "GOSPEL100"]);
+      saveGlobal({
+        settings: normalizeSettings(legacy.settings),
+        customSettings: Array.isArray(legacy.customSettings) ? legacy.customSettings : [],
+        promoCodes: (legacy.promoCodes || []).filter((p) => !publicCodes.has(p.code)),
+      });
+      console.log("Imported studio settings from the old shared data/studio.json.");
+    } catch {
+      // ignore a broken old file
+    }
+  }
+  console.log(
+    `Storage: ${backendName === "firestore" ? "Firestore (permanent)" : "local files in ./data (testing only)"}; ` +
+      `media: ${isMediaHostConfigured() ? "Cloudinary (permanent)" : "local disk (testing only)"}`
+  );
+  const shutdown = () => {
+    void flushWrites().finally(() => process.exit(0));
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
   const PORT = Number(process.env.PORT) || 3000;
 
   if (process.env.NODE_ENV !== "production") {

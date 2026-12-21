@@ -194,8 +194,11 @@ export default function App() {
     return map;
   }, [workspaces]);
 
-  // Initial state load from server
+  // Load this person's studio. Runs again when they sign in or out, because each
+  // account (and each guest device) has its own tracks, credits and plan.
+  const studioOwnerKey = authReady ? authUser?.uid || "guest" : null;
   useEffect(() => {
+    if (!studioOwnerKey) return;
     (async () => {
       try {
         const res = await fetch("/api/state");
@@ -228,7 +231,7 @@ export default function App() {
         setLoadingState(false);
       }
     })();
-  }, []);
+  }, [studioOwnerKey]);
 
   // Fast Firebase Auth check + initial landing/sign-in gate routing
   useEffect(() => {
@@ -587,6 +590,8 @@ export default function App() {
             );
             if (code === "CREDITS_EXHAUSTED") {
               setShowBillingModal(true);
+            } else if (code === "SIGN_IN_REQUIRED") {
+              setShowAuthModal(true);
             }
           }
         }

@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Runtime data (songs, accounts). Never commit: it is public on GitHub.
+data/
