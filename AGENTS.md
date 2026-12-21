@@ -79,7 +79,7 @@ Each one: small change, tests, browser check, HANDOFF update, push.
 
 1. ~~Lyric video~~ DONE (2026-12-22). Do not rebuild it. Possible later upgrade: let the user tap to set when each lyric line starts.
 2. ~~Free sound library~~ DONE (2026-12-22): Studio > Sounds, 40 sounds generated in code (`src/lib/soundLibrary.ts`). Do not rebuild it. To add a sound: add a `SoundSpec` to `SOUNDS` and a `case` in `playSound`, then run `npm run test:sounds`. Never add downloaded sound files unless the owner confirms they are CC0.
-3. **Voice Cleaner** for recorded vocals: in Studio, a button on vocal tracks that renders the clip through a high-pass filter (80 Hz), a gentle noise gate and a de-esser (peaking filter around 6–8 kHz, −4 dB) with `OfflineAudioContext`, replacing the clip. Add a unit test for the gate math.
+3. ~~Voice Cleaner~~ DONE (2026-12-22): Studio clip toolbar "Clean voice" (`src/lib/voiceCleaner.ts`). Do not rebuild it. Tune it only by changing the numbers in `computeGateGains` / `cleanVoiceBuffer`, then run `npm run test:voice`.
 4. **MIDI keyboard**: Web MIDI API (`navigator.requestMIDIAccess`) to play the built-in synth live and record notes into a simple piano roll track. Must still work with no MIDI device (on-screen keys).
 5. **Sample / Mashup**: let the user pick a start/end slice of a Library song and use it as the reference audio for a new generation.
 

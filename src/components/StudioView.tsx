@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { saveBlob } from "../lib/download";
 import { SoundsBrowser } from "./SoundsBrowser";
+import { cleanVoiceBuffer } from "../lib/voiceCleaner";
 import type { SoundSpec } from "../lib/soundLibrary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readJsonResponse } from "../lib/safeJson";
@@ -1032,6 +1033,30 @@ export function StudioView({
     );
     onToast(`Normalized "${selectedTrack.name}" volume.`);
   }, [selectedTrack, ensureAudioCtx, pushUndo, onToast]);
+
+  /** Voice Cleaner: removes rumble, softens harsh "s" sounds, turns noise down between phrases. Undo restores it. */
+  const handleCleanVoiceSelected = useCallback(async () => {
+    if (!selectedTrack?.buffer) return;
+    setBusyLabel("Cleaning voice...");
+    try {
+      const { buffer: nextBuf, noiseFloorDb, gatedShare } = await cleanVoiceBuffer(selectedTrack.buffer);
+      pushUndo();
+      const nextPeaks = extractPeaks(nextBuf, 160);
+      setTracks((prev) =>
+        prev.map((t) => (t.id === selectedTrack.id ? { ...t, buffer: nextBuf, peaks: nextPeaks } : t))
+      );
+      const quietPart = Math.round(gatedShare * 100);
+      onToast(
+        `Cleaned "${selectedTrack.name}": rumble and harsh "s" sounds reduced${
+          quietPart > 0 ? `, background noise lowered in ${quietPart}% of the clip` : ""
+        } (noise level was ${noiseFloorDb.toFixed(0)} dB). Undo to compare.`
+      );
+    } catch {
+      onToast("Could not clean this clip.", "err");
+    } finally {
+      setBusyLabel(null);
+    }
+  }, [selectedTrack, pushUndo, onToast]);
 
   const handleReverseSelected = useCallback(async () => {
     if (!selectedTrack?.buffer) return;
@@ -2142,6 +2167,20 @@ export function StudioView({
                 >
                   <Volume2 className="w-3 h-3 text-[#7DD3FC]" />
                   Normalize
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCleanVoiceSelected()}
+                  disabled={Boolean(busyLabel)}
+                  title="Clean voice: remove rumble, soften harsh 's' sounds, lower noise between phrases"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] whitespace-nowrap disabled:opacity-50 ${
+                    selectedTrack?.source === "mic" || selectedTrack?.source === "upload"
+                      ? "bg-[#7DD3FC]/15 hover:bg-[#7DD3FC]/25 text-[#BAE6FD]"
+                      : "bg-white/[0.06] hover:bg-white/[0.12] text-slate-200"
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3 text-[#7DD3FC]" />
+                  Clean voice
                 </button>
                 <button
                   type="button"
