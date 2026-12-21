@@ -1,0 +1,84 @@
+# FrostGospel handoff
+
+Read this first if you are an AI (or a person) picking the project up. It says where work stopped, what is left, how to check things, and the rules from the owner.
+
+Last updated: 2026-12-21 (Lagos). Owner: Tonia (GitHub `anyifortune-eng`). Live site: frostgospel.ai.studio (built in Google AI Studio).
+
+## Goal
+Make FrostGospel an AI music studio that matches **Suno** and **BandLab**, built on free tools only (Firebase free plan, Cloudinary free plan, Gemini free tier, browser Web Audio, free hosting). Paid plans stay switched off until **February 2, 2027**.
+
+## Owner's rules (always follow)
+1. Build one step at a time. Verify each step (typecheck, build, tests, real browser check) before starting the next.
+2. **Push every finished step to GitHub (`main`) straight away.** Do not leave work unpushed.
+3. Free tools only. No paid services, no card required.
+4. Keep this file current: update "Done", "Next" and "Not verified" at the end of every session.
+5. Be honest about what was and was not tested. Do not claim something works if it was not run.
+6. Chat style: short, plain words, one question at a time, one clear recommendation.
+
+## How to run and check
+```
+npm install
+npm run dev          # tsx server.ts, serves app + API (default port 3000, set PORT)
+npx tsc --noEmit     # typecheck (must print nothing)
+npx vite build       # production build
+npm test             # all test suites below
+```
+Tests: `test:social`, `test:personas`, `test:master`, `test:launch` (each is a plain `tsx` script that throws on failure).
+Without `FIREBASE_SERVICE_ACCOUNT` the server stores data in `./data` (git-ignored, wiped on free hosts). Without `GEMINI_API_KEY` AI calls fail with "API key should be set" (expected in a sandbox).
+`.env.example` lists every setting (Gemini, Paystack, Flutterwave, Monnify, OPay, Cloudinary, Firebase, `PAYMENTS_START_DATE`).
+
+## Architecture in one minute
+- `server.ts` (about 4,500 lines): Express API. Per-request identity comes from a Firebase ID token (`u_<uid>`) or guest id (`g_<id>`). Songs, credits, plan live in one record per user. Route list: `grep -n "app\.\(get\|post\|put\|patch\|delete\)(" server.ts`.
+- `server/store.ts`: storage (Firestore if configured, else local JSON). Cache in memory; `saveUser`/`loadUser`/`getCachedUser`.
+- `server/social.ts`: community (feed, likes, comments, follows, playlists). Keys start `s_`.
+- `server/personas.ts`: saved voice/style identities, stored inside the user's record.
+- `server/launch.ts`: payments gate and launch date.
+- `server/editPrompts.ts`: prompts for extend, replace section, stems, lyrics, cover.
+- `server/payments.ts`, `server/mediaHost.ts` (Cloudinary), `server/synthEngine.ts` (FrostSynth free engine).
+- `src/App.tsx` main shell and navigation. `src/components/*` screens. `src/lib/studioAudio.ts` Web Audio (mixing, mastering, WAV export).
+- `src/data/presets.ts` style presets, metatags, Explore templates. **Do not let `.gitignore` hide `src/data/`** (the rule is `/data/` for runtime data only).
+- `public/` holds the PWA files (`manifest.webmanifest`, `sw.js`, `icons/`). The service worker never caches `/api` or audio.
+
+## Done (all pushed to `main`)
+| Area | What exists | Checked how |
+|---|---|---|
+| Build fix | Restored `src/data/presets.ts`; `.gitignore` fixed | tsc, build, server boots |
+| Community | Share button in song inspector; Community tab with New/Top/Following, search, play, like, comment, report, profiles, follow, playlists; admin takedown; 5 reports hide a song; public audio link `/api/social/audio/:id` (never exposes account ids) | `npm run test:social` (full flow), browser screenshot of feed and song drawer |
+| Phone app (PWA) | Manifest, icons, service worker, Install button, iPhone hint | Production build in Chromium: worker active, page opens offline, `/api` not cached |
+| Personas | Save/apply/delete style+voice presets (20 per account, sign-in needed) | `npm run test:personas`, browser screenshot |
+| Make a cover | New edit type "Make a cover" (Lyria 4 prompt) | Prompt text unit-tested only. **Live Lyria call not run** |
+| Mastering | "Master this song" panel: 4 styles, in-page preview, download WAV, save to Library | Real Chromium run: all 4 styles give valid WAV, peak exactly -1 dB |
+| Payments off | Checkout/verify/activate routes return 403 until 2027-02-02 00:00 Lagos; auto-open on that date; owner admin exempt; "free for now" Plans screen; once-a-day reminder card (Lagos day) listing the date, days left, Pro benefits; landing page says free until Feb 2 | `npm run test:launch` (exact cutover, env override, reminder rule, route gate), screenshots |
+
+Already in the app before this work (do not rebuild): lyrics with metatags, image-to-music, audio reference, extend/inpaint/stems, AI mix, multitrack Studio (recording, drum machine, loops, per-track EQ/compressor/reverb/delay, master profiles, WAV mixdown), Explore templates, workspaces, credits and promo codes, four Nigerian payment gateways, admin panel.
+
+## Not verified (needs a real signed-in session and keys)
+- Sign-in flow (Firebase) and every signed-in screen end to end. Server logic was tested with simulated users; screens were tested mounted on their own.
+- Lyria song generation (needs sign-in and `GEMINI_API_KEY`). **FrostSynth (free engine) was verified end to end**: a visitor with no account posted to `/api/tracks/generate-stream` and got a real 20 s stereo WAV, saved and played back (`/api/tracks/:id/audio`). The non-streaming `/api/tracks/generate` and other member routes require sign-in.
+- "Make a cover" against real Lyria. Cloudinary upload. Real payments after Feb 2 (Paystack/Flutterwave/Monnify/OPay keys).
+- Landing page claims "WAV, FLAC & MP3" downloads: only WAV and MP3 were seen in code. Check FLAC or fix the text.
+
+## Next (in order, recommended)
+1. **Sound library**: free CC0 loops and one-shots (Studio can already render built-in loops; add a browsable pack, "claim" system optional). Matches BandLab Sounds.
+2. **Remaster**: re-run an old song through Lyria with a "how different" slider (Suno Remaster).
+3. **Daily song challenge** and trending/featured row in Community (Suno daily challenge). Free, uses existing feed.
+4. **Distribution helper**: export package (WAV, cover 3000x3000, metadata) for Spotify/Apple distributors (BandLab distribution without paying a distributor API).
+5. **Voice recording to persona** (record or upload a short vocal, attach as a reference). Needs real-model testing.
+6. **Real-time collaboration**: shared workspaces first (Suno shared workspaces), live editing later.
+7. **Multi-track Studio upgrades** vs BandLab: more instruments, MIDI keyboard input (Web MIDI API is free), per-track effect presets.
+8. **Moderation**: report review screen in the Admin panel (reports are stored in `s_t_<id>.reports`).
+9. **Split `server.ts`** into route modules (it is hard to change safely at 4,500 lines). Do it in small, tested moves.
+10. **Free analytics**: plays, likes, followers per creator in a "My stats" page, from data already stored.
+
+## Gotchas
+- Free Firestore plan allows about 20,000 writes per day. Every like/comment/play rewrites the small `s_feed` document. If the community grows, batch the counters.
+- `server/social.ts` keeps the newest 500 public songs in one document (under Firestore's 1 MB limit). Raise the cap only with that limit in mind.
+- Server imports must end in `.ts` (the app runs with `tsx`/native TypeScript).
+- `package.json` still has the AI Studio default name `react-example`. Safe to rename.
+- A stray file `public/assets/aistudio/Paste_December_21__2026_-_5_38AM_d149e330` (a chat transcript, no secrets found) is publicly served. Consider deleting it.
+- To open payments earlier or later, set `PAYMENTS_START_DATE` (ISO date with offset, for example `2027-02-02T00:00:00+01:00`) in the host's settings.
+- If you sandbox-test in a cloud container, Google hosts (Firebase, fonts) may be blocked, so the studio sits behind the sign-in wall. Mount a component on its own in Playwright (see how earlier checks imported `/src/components/*.tsx` through the Vite dev server).
+
+## Parity checklist vs the two apps
+Suno: create from prompt/lyrics Y, extend Y, stems Y, covers Y (new), personas Y (style-based, not voice cloning), remaster NO, sounds NO, voices (own-voice singing) NO, workspaces Y, shared workspaces NO, mobile app Y (PWA), daily challenge NO, custom models NO.
+BandLab: multitrack studio Y, instruments partial, drum machine Y, effects Y, mastering Y (new), splitter Y (AI stems), sound library NO, social feed Y (new), follow/comment/playlists Y (new), collaboration NO, distribution NO, mobile Y (PWA).

@@ -941,7 +941,7 @@ app.use("/api", async (req: Request, res: Response, next: NextFunction) => {
       if (!ctx.uid) {
         res.status(401).json({
           code: "SIGN_IN_REQUIRED",
-          error: "Please sign in to use this feature. Guests can make songs with the free FrostSynth engine.",
+          error: "Please sign in to use this feature.",
         });
         return;
       }
