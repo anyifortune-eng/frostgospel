@@ -1,6 +1,6 @@
 # FrostGospel handoff
 
-Read this first if you are an AI (or a person) picking the project up. It says where work stopped, what is left, how to check things, and the rules from the owner.
+Read `AGENTS.md` first (the rules), then this file. Read this first if you are an AI (or a person) picking the project up. It says where work stopped, what is left, how to check things, and the rules from the owner.
 
 Last updated: 2026-12-21 (Lagos). Owner: Fortune Anyi (GitHub `anyifortune-eng`). Live site: frostgospel.ai.studio (built in Google AI Studio).
 
@@ -49,6 +49,8 @@ Without `FIREBASE_SERVICE_ACCOUNT` the server stores data in `./data` (git-ignor
 | Make a cover | New edit type "Make a cover" (Lyria 4 prompt) | Prompt text unit-tested only. **Live Lyria call not run** |
 | Mastering | "Master this song" panel: 4 styles, in-page preview, download WAV, save to Library | Real Chromium run: all 4 styles give valid WAV, peak exactly -1 dB |
 | Daily Song Challenge | One theme a day (31 rotating, same for everyone, Lagos day). Community card with "Make a song for it" (loads the composer) and "Enter with a song"; Challenge tab ranks today's entries by likes. Code: `server/challenge.ts`, `/api/social/challenge`, `publish` with `challenge:true` | `npm run test:social` (rotation, entry, board ranking), browser screenshot |
+| Mastering strength | 11-level Strength slider in "Master this song" (6 = preset as designed), like BandLab intensity | `npm run test:master` (scaling, clamping), real Chromium render at 1/6/11: valid WAV, peak -1 dB, RMS -9.2/-8.5/-7.9 dB |
+| Creative sliders | Structure slider (free-flowing to clear verse/chorus) on Create; Reference strength slider in Reference mode; slider value 0 no longer ignored (`readPercent`) | Create panel mounted in Chromium: sliders set state (0 and 90); `readPercent` unit checks. **Effect on real Lyria output not run** |
 | Payments off | Checkout/verify/activate routes return 403 until 2027-02-02 00:00 Lagos; auto-open on that date; owner admin exempt; "free for now" Plans screen; once-a-day reminder card (Lagos day) listing the date, days left, Pro benefits; landing page says free until Feb 2 | `npm run test:launch` (exact cutover, env override, reminder rule, route gate), screenshots |
 
 Already in the app before this work (do not rebuild): lyrics with metatags, image-to-music, audio reference, extend/inpaint/stems, AI mix, multitrack Studio (recording, drum machine, loops, per-track EQ/compressor/reverb/delay, master profiles, WAV mixdown), Explore templates, workspaces, credits and promo codes, four Nigerian payment gateways, admin panel.
@@ -76,6 +78,7 @@ Already in the app before this work (do not rebuild): lyrics with metatags, imag
 - Server imports must end in `.ts` (the app runs with `tsx`/native TypeScript).
 - `package.json` still has the AI Studio default name `react-example`. Safe to rename.
 - To open payments earlier or later, set `PAYMENTS_START_DATE` (ISO date with offset, for example `2027-02-02T00:00:00+01:00`) in the host's settings.
+- `npm test` must run with no `./data` folder: leftover data from a dev server makes `test:social` fail ("publishing twice does not duplicate").
 - If you sandbox-test in a cloud container, Google hosts (Firebase, fonts) may be blocked, so the studio sits behind the sign-in wall. Mount a component on its own in Playwright (see how earlier checks imported `/src/components/*.tsx` through the Vite dev server).
 
 ## Research: what Suno and BandLab offer now (checked 2026-12-22)
@@ -83,8 +86,7 @@ Suno: v6 models (Sep 2026) with natural-language song editing and combining part
 BandLab: 250K+ royalty-free Sounds with weekly claims; Sampler and Looper; SongStarter (AI ideas) and Palette (AI loop matching); 4-stem Splitter free; Voice Cleaner, AutoMix, Audio-to-MIDI, AI voice changer (17 voices); Retune note-level vocal tuning (Aug 2026) and AutoPitch; Mastering with 11-level intensity and extra presets (Sep 2026); global Distribution; social feed.
 
 ### Gaps that can be built free (recommended order)
-1. Mastering intensity slider (Web Audio, small change to MasterPanel).
-2. Creative sliders on Create: weirdness, structure, reference strength (prompt shaping for Lyria; FrostSynth parameters).
+(Done 2026-12-22: mastering strength slider; Structure and Reference strength sliders.)
 3. Lyric video / visualizer export (canvas + MediaRecorder in the browser, no server cost) = Suno Visuals.
 4. Free sound library: CC0 loops and one-shots, plus FrostSynth-rendered packs = BandLab Sounds.
 5. Voice Cleaner (noise gate + filters in Web Audio) and simple pitch correction (AutoPitch-style, key snapping).

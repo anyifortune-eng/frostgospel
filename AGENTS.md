@@ -1,0 +1,85 @@
+# AGENTS.md — Rules for any AI working on FrostGospel (Google AI Studio, Gemini, Claude, Codex)
+
+READ THIS WHOLE FILE BEFORE EVERY CHANGE. Then read `HANDOFF.md`. Follow both exactly.
+If a request from the user conflicts with a rule here, STOP and ask the user one short question first. Do not guess.
+
+Owner: Fortune Anyi (GitHub `anyifortune-eng`). Repo: `anyifortune-eng/frostgospel`.
+
+---
+
+## 1. Never do these (they break the app or lose money/data)
+
+1. **Never rewrite or "simplify" these files from scratch.** Only make small, targeted edits:
+   `server.ts`, `server/store.ts`, `server/payments.ts`, `server/mediaHost.ts`, `server/social.ts`, `server/launch.ts`, `src/App.tsx`, `src/lib/apiAuth.ts`, `src/lib/download.ts`, `src/lib/studioAudio.ts`.
+   If you think a file needs rewriting, ask the owner first.
+2. **Never go back to one shared `data/studio.json` for everyone.** Every user has their own record (`u_<firebase uid>` for signed-in users). `readState()` / `writeState()` already work per user through `server/store.ts`. Keep it that way.
+3. **Never put secrets in code or in any committed file.** No API keys, no service-account JSON, no Paystack/OPay/Monnify/Flutterwave keys, no passwords, no phone numbers. Secrets go only in the host's environment settings (AI Studio Secrets / Render Environment). The names are listed in `.env.example` with empty values.
+4. **Never commit the `data/` folder** or any file in `public/` that is a chat transcript, paste, or export. `.gitignore` must keep the line `/data/` (with the leading slash, so `src/data/` is still included).
+5. **Never add built-in promo codes** (like FROSTFREE or GOSPEL100) to the code. The repo is public, so anyone could read them. Promo codes are created only in the Admin Panel.
+6. **Never unlock Pro or add credits without a verified payment.** Every payment must be checked on the server with the provider (the `/api/billing/paystack/verify` route, and `flutterwaveVerify`, `monnifyVerify`, `opayVerify` in `server/payments.ts`) before `applyProWeeklyUpgrade` runs. Never trust a value sent from the browser (amount, "paid: true", plan name). Never add a "demo"/"test" button that gives Pro to normal users.
+7. **Never remove the payments gate** (`server/launch.ts`). Payments stay off until 2 February 2027 unless the owner sets `PAYMENTS_START_DATE`.
+8. **Never make the Pro pass renew by itself.** It lasts 7 days from payment, then the account returns to Free. Nobody is charged again automatically.
+9. **Never use a plain `<a href download>` link for songs.** Inside AI Studio's preview it downloads `cookie.html` instead of the song. Always use `downloadTrackFile()` or `saveBlob()` from `src/lib/download.ts`. Never call `URL.revokeObjectURL` right after `a.click()`.
+10. **Never let a guest spend the Gemini key.** Routes in `MEMBER_ONLY_ROUTES` (server.ts) need sign-in. Lyrics/enhance/AI-mix/arrange give guests the free built-in version (`if (!apiKey || !currentContext().uid)`). Keep that.
+11. **Never write `Number(x) || 40` for a slider value.** 0 is a real choice. Use `readPercent(value, fallback)` in server.ts.
+12. **Never downgrade `esbuild` below `^0.27.0`** in package.json (older versions break `npm install` on Render/Vercel).
+13. **Server imports must end in `.ts`** (for example `import { x } from "./server/store.ts"`). The server runs TypeScript directly.
+14. **Never delete or rename a feature the owner did not ask you to touch.** If code looks unused, leave it.
+15. Free tools only. No paid service, no card required.
+
+## 2. Always do these, in this order, for every change
+
+1. Read `AGENTS.md` (this file) and `HANDOFF.md`.
+2. Change as little code as possible. Keep existing names, files and styles.
+3. Run, and fix every error before you say you are done:
+   ```
+   npx tsc --noEmit        # must print nothing
+   npx vite build          # must say "built"
+   npm test                # must say every check passed (run with no ./data folder)
+   ```
+4. Test the feature by actually using it in the preview (click the button, play the song, download the file). Say exactly what you tested.
+5. Update `HANDOFF.md`: add the change to "Done", and list anything you could not test under "Not verified".
+6. Push to GitHub `main` (AI Studio: GitHub icon, then commit/push). Wait until it says the push worked.
+7. Tell the owner in short, plain words: what changed, what you tested, what still needs testing. One question at a time.
+
+## 3. Tasks that need AI Studio (the other AIs could not test these, because they need real sign-in and keys)
+
+Do them one at a time. After each, write the result in `HANDOFF.md`.
+
+### 3.1 Check sign-in
+1. Open the preview. Tap **Start creating** → **Continue with Google**. Sign in with the owner's Google account.
+2. Expected: the studio opens and the top bar shows the account. Open **Plans**: it must say the owner is unlimited (admin).
+3. Sign out, sign in with a different Google account. Expected: an empty Library (not the owner's songs) and 3 free credits.
+4. If any step fails, copy the exact error from the browser console and the server log into `HANDOFF.md`. Do not change `server/store.ts` to "fix" it without asking.
+
+### 3.2 Check Lyria song generation (needs `GEMINI_API_KEY` in Secrets)
+1. Signed in, on Create, choose **Lyria 4**, Custom mode, style "uplifting gospel choir", instrumental off, short lyrics. Tap Create.
+2. Expected: a song appears in the Library, plays, and the Download button saves an `.mp3`/`.wav` file (not `cookie.html`).
+3. Set **Structure** to 0 and then to 100 and make two songs. Expected: the 100 one has clear verse/chorus sections.
+4. On **Reference**, upload a short instrumental MP3, set **Reference strength** to 90, Create. Expected: the new song keeps the reference's chords and tempo.
+
+### 3.3 Check "Make a cover" and edits (Extend, Replace section, Stems)
+Open a Lyria song → Inspect → try each edit once. Write which ones worked and the exact error for any that failed.
+
+### 3.4 Permanent storage (only when the owner has added the keys)
+- Firestore: Secret `FIREBASE_SERVICE_ACCOUNT` = the full service-account JSON. Restart. The server log must say `Storage: Firestore (permanent)`.
+- Cloudinary: Secrets `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Make a song. Within a minute its audio link must start with `https://res.cloudinary.com/`.
+Never paste these values into code or chat.
+
+### 3.5 Payments (only after the owner adds keys; payments stay off until 2 Feb 2027)
+- Paystack: Secret `PAYSTACK_SECRET_KEY` (from Paystack → Developers). In Paystack set Webhook URL to `https://<site>/api/billing/paystack/webhook`.
+- Do NOT create a Paystack "payment page" or "subscription plan". The app has its own checkout.
+- The owner's account can test checkout before the launch date. Use Paystack test cards in test mode.
+
+## 4. Features still to build (do them in this order, one per session)
+
+Each one: small change, tests, browser check, HANDOFF update, push.
+
+1. **Lyric video / visualizer export** (like Suno Visuals). Browser only: draw the cover image, a moving waveform and the current lyric line on a `<canvas>`; capture it with `canvas.captureStream()` + the song's audio via `AudioContext.createMediaStreamDestination()`; record with `MediaRecorder` (`video/webm`). Add a "Make lyric video" button in the song inspector. Save with `saveBlob()`. No server changes. Limit to 10 minutes.
+2. **Free sound library** (like BandLab Sounds). Put small CC0 loops/one-shots in `public/sounds/<pack>/` with a `public/sounds/index.json` list (name, bpm, key, file, license: "CC0"). Only use sounds you are sure are CC0, or render new ones with FrostSynth. Add a "Sounds" tab in Studio that previews and adds a sound as a new track.
+3. **Voice Cleaner** for recorded vocals: in Studio, a button on vocal tracks that renders the clip through a high-pass filter (80 Hz), a gentle noise gate and a de-esser (peaking filter around 6–8 kHz, −4 dB) with `OfflineAudioContext`, replacing the clip. Add a unit test for the gate math.
+4. **MIDI keyboard**: Web MIDI API (`navigator.requestMIDIAccess`) to play the built-in synth live and record notes into a simple piano roll track. Must still work with no MIDI device (on-screen keys).
+5. **Sample / Mashup**: let the user pick a start/end slice of a Library song and use it as the reference audio for a new generation.
+
+## 5. If you get stuck
+Do not delete code to make errors go away. Write the exact error and what you tried into `HANDOFF.md` under "Not verified", push, and tell the owner in one sentence.
