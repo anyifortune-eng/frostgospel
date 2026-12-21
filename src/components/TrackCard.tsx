@@ -225,16 +225,15 @@ export function TrackCard({
         >
           <SlidersHorizontal className="w-4 h-4" />
         </button>
-        <a
-          href={`${track.audioUrl}?download=1`}
-          download
+        <button
+ type="button"
           onClick={() => onDownload?.(track)}
           aria-label={`Download ${track.title}`}
           title={`Download ${track.format.toUpperCase()} to device`}
           className="inline-flex p-2 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
         >
           <Download className="w-4 h-4" />
-        </a>
+        </button>
         {armedDelete ? (
           <div className="flex items-center gap-1 ml-1">
             <button

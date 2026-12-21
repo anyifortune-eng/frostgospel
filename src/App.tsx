@@ -20,6 +20,8 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminPanel } from "./components/AdminPanel";
 import { AuthModal } from "./components/AuthModal";
+import { downloadTrackFile } from "./lib/download";
+import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { BillingModal } from "./components/BillingModal";
 import { CreatePanel, type ComposerState } from "./components/CreatePanel";
 import { ExploreView } from "./components/ExploreView";
@@ -232,6 +234,42 @@ export default function App() {
       }
     })();
   }, [studioOwnerKey]);
+
+  // Back from Flutterwave/Monnify checkout: check the payment with the server.
+  const paymentCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!authReady || !authUser || paymentCheckedRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("pay");
+    const pending = readPendingPayment();
+    const provider =
+      fromUrl === "flutterwave" || fromUrl === "monnify" ? fromUrl : pending?.provider || null;
+    const reference = params.get("ref") || pending?.reference || "";
+    if (!provider || !reference) return;
+    paymentCheckedRef.current = true;
+    if (fromUrl) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    (async () => {
+      try {
+        const res = await fetch("/api/billing/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider, reference }),
+        });
+        const data = await readJsonResponse<{ error?: string; billing?: BillingStatus; message?: string }>(res);
+        if (res.ok) {
+          clearPendingPayment();
+          if (data.billing) setBilling(data.billing);
+          showToast(data.message || "Payment confirmed. Pro Weekly Pass active.");
+        } else if (fromUrl) {
+          showToast(data.error || "We couldn't confirm the payment yet. Open Plans and tap \"I've paid\".", "err");
+        }
+      } catch {
+        // offline: the Plans screen can check again
+      }
+    })();
+  }, [authReady, authUser, showToast]);
 
   // Fast Firebase Auth check + initial landing/sign-in gate routing
   useEffect(() => {
@@ -812,13 +850,23 @@ export default function App() {
     }
   };
 
-  const handleDownloadTrack = useCallback((track: Track) => {
-    setTracks((prev) =>
-      prev.map((t) =>
-        t.id === track.id ? { ...t, downloads: (t.downloads || 0) + 1 } : t
-      )
-    );
-  }, []);
+  const handleDownloadTrack = useCallback(
+    async (track: Track) => {
+      showToast(`Downloading "${track.title}"...`);
+      try {
+        await downloadTrackFile(track);
+        setTracks((prev) =>
+          prev.map((t) =>
+            t.id === track.id ? { ...t, downloads: (t.downloads || 0) + 1 } : t
+          )
+        );
+        showToast(`Saved "${track.title}" to your device.`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Download failed.", "err");
+      }
+    },
+    [showToast]
+  );
 
   const handleCreateWorkspace = async (name: string) => {
     try {

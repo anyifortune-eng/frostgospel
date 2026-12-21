@@ -1,6 +1,7 @@
 import { Check, CreditCard, ExternalLink, Loader2, ShieldCheck, Ticket, X } from "lucide-react";
 import { useState } from "react";
 import { readJsonResponse } from "../lib/safeJson";
+import { clearPendingPayment, rememberPendingPayment } from "../lib/pendingPayment";
 import type { BillingStatus } from "../types";
 
 interface BillingModalProps {
@@ -81,6 +82,12 @@ export function BillingModal({
   const [promoCode, setPromoCode] = useState("");
   const [payerEmail, setPayerEmail] = useState(defaultEmail);
   const [pendingTx, setPendingTx] = useState<{ reference: string; authorizationUrl: string } | null>(null);
+  const [pendingOther, setPendingOther] = useState<{
+    provider: "flutterwave" | "monnify";
+    reference: string;
+    checkoutUrl: string;
+  } | null>(null);
+  const providers = billing.providers ?? (billing.paystackEnabled ? ["paystack" as const] : []);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -182,6 +189,71 @@ export function BillingModal({
         type: "err",
         text: err instanceof Error ? err.message : "Could not start checkout.",
       });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmOtherPayment = async (provider: "flutterwave" | "monnify", reference: string) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/billing/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, reference }),
+      });
+      const data = await readJsonResponse<{ error?: string; billing?: BillingStatus; message?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Payment not confirmed yet.");
+      if (data.billing) onBillingChange(data.billing);
+      setPendingOther(null);
+      clearPendingPayment();
+      setFeedback({ type: "ok", text: data.message || "Payment confirmed. Pro Weekly Pass active." });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not check the payment.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOtherCheckout = async (provider: "flutterwave" | "monnify") => {
+    const cleanEmail = payerEmail.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setFeedback({ type: "err", text: "Enter a valid email address for your payment receipt." });
+      return;
+    }
+    // Open the tab straight away (phones block tabs opened after a delay).
+    const tab = window.open("", "_blank");
+    setBusy(true);
+    setFeedback(null);
+    setPendingOther(null);
+    try {
+      const res = await fetch("/api/billing/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, email: cleanEmail }),
+      });
+      const data = await readJsonResponse<{ error?: string; checkoutUrl?: string; reference?: string }>(res);
+      if (!res.ok || !data.checkoutUrl || !data.reference) {
+        throw new Error(data.error || "Could not start checkout.");
+      }
+      rememberPendingPayment(provider, data.reference);
+      setPendingOther({ provider, reference: data.reference, checkoutUrl: data.checkoutUrl });
+      if (tab && !tab.closed) {
+        tab.location.href = data.checkoutUrl;
+        setFeedback({
+          type: "ok",
+          text: "Checkout opened in a new tab. After paying, come back here and tap \"I've paid\".",
+        });
+      } else {
+        setFeedback({ type: "ok", text: "Checkout is ready. Tap \"Open checkout\" to pay." });
+      }
+    } catch (err) {
+      if (tab && !tab.closed) tab.close();
+      setFeedback({ type: "err", text: err instanceof Error ? err.message : "Could not start checkout." });
     } finally {
       setBusy(false);
     }
@@ -297,7 +369,7 @@ export function BillingModal({
                 <span>No daily limits applied</span>
               ) : isPro && billing.renewsAt ? (
                 <span>
-                  Renews{" "}
+                  Pass ends{" "}
                   {new Date(billing.renewsAt).toLocaleDateString(undefined, {
                     month: "short",
                     day: "numeric",
@@ -399,7 +471,7 @@ export function BillingModal({
                 </ul>
               </div>
 
-              {billing.paystackEnabled ? (
+              {providers.length > 0 ? (
                 <div className="space-y-2.5">
                   <input
                     type="email"
@@ -408,6 +480,7 @@ export function BillingModal({
                     placeholder="Email for receipt"
                     className="w-full rounded-md bg-[#0A0D12] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-[#7DD3FC]/60 focus:outline-none"
                   />
+                  {billing.paystackEnabled && (
                   <button
                     type="button"
                     onClick={handlePaystackCheckout}
@@ -421,6 +494,50 @@ export function BillingModal({
                     )}
                     Pay {formattedPrice} with Paystack
                   </button>
+                  )}
+                  {providers.includes("flutterwave") && (
+                    <button
+                      type="button"
+                      onClick={() => handleOtherCheckout("flutterwave")}
+                      disabled={busy}
+                      className="w-full py-2.5 px-4 rounded-md bg-[#F5A623] hover:bg-[#FFC15E] text-[#0A0D12] text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CreditCard className="w-3.5 h-3.5" />}
+                      Pay {formattedPrice} with Flutterwave
+                    </button>
+                  )}
+                  {providers.includes("monnify") && (
+                    <button
+                      type="button"
+                      onClick={() => handleOtherCheckout("monnify")}
+                      disabled={busy}
+                      className="w-full py-2.5 px-4 rounded-md bg-[#2E6BFF] hover:bg-[#5A8BFF] text-white text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CreditCard className="w-3.5 h-3.5" />}
+                      Pay {formattedPrice} with Monnify
+                    </button>
+                  )}
+                  {pendingOther && (
+                    <div className="pt-1 flex flex-col gap-2">
+                      <a
+                        href={pendingOther.checkoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-2 px-3 rounded-md border border-[#7DD3FC]/40 text-xs font-medium text-[#7DD3FC] hover:bg-[#7DD3FC]/10 flex items-center justify-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Open checkout
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => confirmOtherPayment(pendingOther.provider, pendingOther.reference)}
+                        disabled={busy}
+                        className="w-full py-1.5 px-3 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-xs font-medium text-white transition-colors"
+                      >
+                        I&apos;ve paid — check payment
+                      </button>
+                    </div>
+                  )}
                   {pendingTx && (
                     <div className="pt-1 flex flex-col gap-2">
                       <a
@@ -443,7 +560,7 @@ export function BillingModal({
                     </div>
                   )}
                 </div>
-              ) : (
+              ) : billing.isUnlimited ? (
                 <button
                   type="button"
                   onClick={handleActivate}
@@ -451,19 +568,23 @@ export function BillingModal({
                   className="w-full py-2.5 px-4 rounded-md bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {isPro
-                    ? `Refill ${billing.weeklyLimit} weekly credits (Demo)`
-                    : "Activate Weekly Pass (Demo)"}
+                  Turn on Pro for my account (owner test)
                 </button>
+              ) : (
+                <div className="w-full py-2.5 px-4 rounded-md bg-white/[0.04] text-center text-xs font-medium text-slate-400">
+                  Payments are coming soon. Have a promo code? Enter it below.
+                </div>
               )}
             </div>
           </div>
 
           {/* Transparent Payment Notice */}
           <p className="text-[11px] text-slate-500 leading-relaxed">
-            {billing.paystackEnabled
-              ? "Payments are processed securely by Paystack (Card, Bank Transfer, USSD, and OPay) and verified directly on the server before credits unlock. No card details touch FrostGospel."
-              : "Demo mode is active until you connect a free Paystack account. Add PAYSTACK_SECRET_KEY (and optional PAYSTACK_PUBLIC_KEY) in Settings > Secrets to switch on live Nigerian Card, Bank Transfer, USSD, and OPay payments."}
+            {providers.length > 0
+              ? "You pay on the provider's own secure page (card, bank transfer or USSD). FrostGospel checks the payment with the provider before unlocking Pro, and never sees your card details. The pass lasts 7 days and is never charged again automatically."
+              : billing.isUnlimited
+              ? "No payment option is switched on yet. Add the keys for Paystack, Flutterwave or Monnify in your hosting settings to start accepting payments."
+              : "Online payments are not switched on yet."}
           </p>
 
           {/* Promo / Voucher Redemption */}
@@ -478,7 +599,7 @@ export function BillingModal({
                   type="text"
                   value={promoCode}
                   onChange={(e) => setPromoCode(e.target.value)}
-                  placeholder="Redeem code (try FROSTFREE or GOSPEL100)"
+                  placeholder="Have a promo code? Enter it here"
                   className="w-full rounded-md bg-[#0A0D12] border border-white/[0.08] pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-[#7DD3FC]/50 focus:outline-none uppercase"
                 />
               </div>

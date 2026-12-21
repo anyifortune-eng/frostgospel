@@ -32,6 +32,20 @@ import {
   isMediaHostConfigured,
   uploadMedia,
 } from "./server/mediaHost.ts";
+import {
+  flutterwaveCheckout,
+  flutterwaveVerify,
+  flutterwaveWebhookIsGenuine,
+  isFlutterwaveConfigured,
+  isMonnifyConfigured,
+  isSafeCheckoutUrl,
+  makeReference,
+  monnifyCheckout,
+  monnifyVerify,
+  monnifyWebhookIsGenuine,
+  userKeyFromReference,
+  type Provider,
+} from "./server/payments.ts";
 
 // ============================================================================
 // Server-side Gemini Clients
@@ -282,13 +296,15 @@ function normalizeBilling(raw: Partial<StoredBilling> | undefined, settings: Adm
     changed = true;
   }
 
-  // Auto-renew weekly Pro credits if past renewal timestamp
+  // The weekly pass lasts 7 days from payment. Nobody is charged again
+  // automatically, so when the week is over the account goes back to Free.
   if (b.plan === "pro_weekly" && b.renewsAt) {
     const due = new Date(b.renewsAt).getTime();
     if (!Number.isNaN(due) && Date.now() >= due) {
-      const next = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-      b.renewsAt = next.toISOString();
-      b.creditsRemaining = settings.weeklyProLimit;
+      b.plan = "free";
+      b.renewsAt = null;
+      b.creditsRemaining = settings.dailyFreeCredits;
+      b.nextDailyResetAt = getNextMidnightUtc();
       changed = true;
     }
   }
@@ -299,8 +315,17 @@ function isPaystackConfigured(): boolean {
   return Boolean(process.env.PAYSTACK_SECRET_KEY && process.env.PAYSTACK_SECRET_KEY.trim().length > 0);
 }
 
+function enabledPaymentProviders(): Array<"paystack" | "flutterwave" | "monnify"> {
+  const list: Array<"paystack" | "flutterwave" | "monnify"> = [];
+  if (isPaystackConfigured()) list.push("paystack");
+  if (isFlutterwaveConfigured()) list.push("flutterwave");
+  if (isMonnifyConfigured()) list.push("monnify");
+  return list;
+}
+
 function toPublicBilling(b: StoredBilling, settings: AdminSettings) {
   const paystackEnabled = isPaystackConfigured();
+  const providers = enabledPaymentProviders();
   return {
     plan: b.plan,
     isAdmin: b.isAdmin,
@@ -312,9 +337,10 @@ function toPublicBilling(b: StoredBilling, settings: AdminSettings) {
     priceNgnWeekly: settings.weeklyProPriceNgn,
     renewsAt: b.renewsAt,
     totalGenerated: b.totalGenerated,
-    demoMode: !paystackEnabled,
+    demoMode: providers.length === 0,
     paystackEnabled,
-    paymentProvider: paystackEnabled ? ("paystack" as const) : ("demo" as const),
+    providers,
+    paymentProvider: providers.length > 0 ? providers[0] : ("demo" as const),
   };
 }
 
@@ -778,7 +804,7 @@ app.use(
   express.json({
     limit: "15mb",
     verify: (req: Request & { rawBody?: Buffer }, _res, buf) => {
-      if (req.originalUrl === "/api/billing/paystack/webhook") {
+      if (req.originalUrl.startsWith("/api/billing/") && req.originalUrl.includes("webhook")) {
         req.rawBody = Buffer.from(buf);
       }
     },
@@ -862,10 +888,13 @@ const MEMBER_ONLY_ROUTES: RegExp[] = [
   /^\/api\/tracks\/generate-image$/,
   /^\/api\/tracks\/generate-reference$/,
   /^\/api\/tracks\/[a-zA-Z0-9_-]+\/(edit|cover)$/,
+  /^\/api\/billing\/(activate|cancel|redeem|checkout|confirm|paystack\/initialize|paystack\/verify)$/,
+];
+
+const SOFT_AI_ROUTES: RegExp[] = [
   /^\/api\/lyrics\/generate$/,
   /^\/api\/prompt\/enhance$/,
   /^\/api\/studio\/(ai-mix|instruct)$/,
-  /^\/api\/billing\/(activate|cancel|redeem|paystack\/initialize|paystack\/verify)$/,
 ];
 
 // Per-account limit on AI calls so one person can't drain the key.
@@ -890,6 +919,13 @@ app.use("/api", async (req: Request, res: Response, next: NextFunction) => {
     const ctx = await resolveRequestContext(req);
     (req as Request & { fgCtx?: RequestContext }).fgCtx = ctx;
     const fullPath = req.originalUrl.split("?")[0];
+    // Guests get the free built-in versions of these; signed-in users get the AI version, within the hourly limit.
+    if (req.method === "POST" && ctx.uid && !ctx.isOwnerAdmin && SOFT_AI_ROUTES.some((r) => r.test(fullPath))) {
+      if (!takeAiRate(ctx.userKey)) {
+        res.status(429).json({ error: "You've made a lot of AI requests this hour. Please wait a little and try again." });
+        return;
+      }
+    }
     if (req.method === "POST" && MEMBER_ONLY_ROUTES.some((r) => r.test(fullPath))) {
       if (!ctx.uid) {
         res.status(401).json({
@@ -2294,6 +2330,152 @@ function paystackUserKey(metadata: unknown): string {
   return typeof key === "string" && /^[gu]_[a-zA-Z0-9_-]{1,128}$/.test(key) ? key : "";
 }
 
+// ============================================================================
+// Flutterwave & Monnify checkout (same flow for both)
+// ============================================================================
+function publicOrigin(req: Request): string {
+  const fromEnv = process.env.APP_URL?.trim();
+  if (fromEnv && /^https?:\/\//.test(fromEnv)) return fromEnv.replace(/\/+$/, "");
+  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  return `${proto}://${host}`;
+}
+
+function parseProvider(v: unknown): Provider | null {
+  if (v === "flutterwave" && isFlutterwaveConfigured()) return "flutterwave";
+  if (v === "monnify" && isMonnifyConfigured()) return "monnify";
+  return null;
+}
+
+app.post("/api/billing/checkout", async (req: Request, res: Response) => {
+  const provider = parseProvider(req.body?.provider);
+  if (!provider) {
+    res.status(503).json({ error: "That payment option isn't switched on yet." });
+    return;
+  }
+  const ctx = currentContext();
+  const email = (typeof req.body?.email === "string" ? req.body.email : ctx.email).trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) {
+    res.status(400).json({ error: "Enter a valid email address for your payment receipt." });
+    return;
+  }
+  const state = readState();
+  const amountNgn = state.settings.weeklyProPriceNgn;
+  const reference = makeReference(ctx.userKey);
+  const redirectUrl = `${publicOrigin(req)}/?pay=${provider}&ref=${encodeURIComponent(reference)}`;
+  try {
+    const params = { reference, amountNgn, email, name: "", redirectUrl };
+    const checkoutUrl =
+      provider === "flutterwave" ? await flutterwaveCheckout(params) : await monnifyCheckout(params);
+    if (!isSafeCheckoutUrl(provider, checkoutUrl)) {
+      res.status(502).json({ error: "The payment provider returned an unexpected checkout link." });
+      return;
+    }
+    res.json({ provider, reference, checkoutUrl, amountNgn });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : "Could not start checkout." });
+  }
+});
+
+function applyVerifiedPayment(userKey: string, reference: string): { already: boolean } {
+  const state = readState();
+  if (state.billing.verifiedReferences?.includes(reference)) return { already: true };
+  applyProWeeklyUpgrade(state, reference);
+  writeState(state);
+  void userKey;
+  return { already: false };
+}
+
+app.post("/api/billing/confirm", async (req: Request, res: Response) => {
+  const provider = parseProvider(req.body?.provider);
+  const reference = typeof req.body?.reference === "string" ? req.body.reference.trim() : "";
+  if (!provider) {
+    res.status(503).json({ error: "That payment option isn't switched on." });
+    return;
+  }
+  const ctx = currentContext();
+  if (!reference || userKeyFromReference(reference) !== ctx.userKey) {
+    res.status(403).json({ error: "This payment belongs to a different FrostGospel account. Sign in with the account you paid from." });
+    return;
+  }
+  const state = readState();
+  if (state.billing.verifiedReferences?.includes(reference)) {
+    res.json({
+      billing: toPublicBilling(state.billing, state.settings),
+      message: "This payment was already confirmed. Your Pro Weekly Pass is active.",
+    });
+    return;
+  }
+  try {
+    const expected = state.settings.weeklyProPriceNgn;
+    const result =
+      provider === "flutterwave"
+        ? await flutterwaveVerify(reference, expected)
+        : await monnifyVerify(reference, expected);
+    if (!result.ok) {
+      res.status(402).json({ error: result.message });
+      return;
+    }
+    applyVerifiedPayment(ctx.userKey, reference);
+    const fresh = readState();
+    res.json({
+      billing: toPublicBilling(fresh.billing, fresh.settings),
+      message: `Payment confirmed! Pro Weekly Pass active with ${fresh.settings.weeklyProLimit} credits.`,
+    });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : "Could not check the payment." });
+  }
+});
+
+/** Webhooks: the provider tells us about a payment; we re-check it with the provider before trusting it. */
+async function handleProviderWebhook(provider: Provider, reference: string) {
+  const userKey = userKeyFromReference(reference);
+  if (!userKey) return;
+  await loadUser(userKey);
+  const payerCtx: RequestContext = {
+    userKey,
+    uid: userKey.slice(2),
+    email: "",
+    emailVerified: true,
+    isGuest: false,
+    isOwnerAdmin: false,
+  };
+  await requestContext.run(payerCtx, async () => {
+    const state = readState();
+    if (state.billing.verifiedReferences?.includes(reference)) return;
+    const expected = state.settings.weeklyProPriceNgn;
+    const result =
+      provider === "flutterwave"
+        ? await flutterwaveVerify(reference, expected)
+        : await monnifyVerify(reference, expected);
+    if (result.ok) applyVerifiedPayment(userKey, reference);
+  });
+}
+
+app.post("/api/billing/flutterwave/webhook", (req: Request, res: Response) => {
+  if (!isFlutterwaveConfigured() || !flutterwaveWebhookIsGenuine(req.headers["verif-hash"])) {
+    res.status(401).end();
+    return;
+  }
+  const data = (req.body?.data || {}) as { tx_ref?: unknown; txRef?: unknown };
+  const reference = typeof data.tx_ref === "string" ? data.tx_ref : typeof data.txRef === "string" ? data.txRef : "";
+  res.sendStatus(200);
+  if (reference) void handleProviderWebhook("flutterwave", reference).catch(() => {});
+});
+
+app.post("/api/billing/monnify/webhook", (req: Request & { rawBody?: Buffer }, res: Response) => {
+  if (!isMonnifyConfigured() || !monnifyWebhookIsGenuine(req.rawBody, req.headers["monnify-signature"])) {
+    res.status(401).end();
+    return;
+  }
+  const eventData = (req.body?.eventData || {}) as { paymentReference?: unknown };
+  const reference = typeof eventData.paymentReference === "string" ? eventData.paymentReference : "";
+  res.sendStatus(200);
+  if (req.body?.eventType === "SUCCESSFUL_TRANSACTION" && reference) {
+    void handleProviderWebhook("monnify", reference).catch(() => {});
+  }
+});
+
 app.post("/api/billing/cancel", (_req: Request, res: Response) => {
   const state = readState();
   state.billing.plan = "free";
@@ -3046,7 +3228,7 @@ app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
   const style = typeof req.body?.style === "string" ? req.body.style.trim().slice(0, 300) : "";
   const mood = typeof req.body?.mood === "string" ? req.body.mood.trim().slice(0, 120) : "";
 
-  if (!apiKey) {
+  if (!apiKey || !currentContext().uid) {
     res.json(buildLocalLyricsFallback(topic, style));
     return;
   }
@@ -3134,7 +3316,7 @@ app.post("/api/prompt/enhance", async (req: Request, res: Response) => {
     };
   };
 
-  if (!apiKey) {
+  if (!apiKey || !currentContext().uid) {
     res.json(localEnhance());
     return;
   }
@@ -3226,7 +3408,7 @@ app.post("/api/studio/ai-mix", async (req: Request, res: Response) => {
     return;
   }
 
-  if (!apiKey) {
+  if (!apiKey || !currentContext().uid) {
     res.json(buildLocalMix());
     return;
   }
@@ -3429,7 +3611,7 @@ app.post("/api/studio/instruct", async (req: Request, res: Response) => {
     return plan;
   };
 
-  if (!apiKey) {
+  if (!apiKey || !currentContext().uid) {
     res.json(buildLocalPlan());
     return;
   }

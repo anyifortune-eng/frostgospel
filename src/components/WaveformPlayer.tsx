@@ -298,16 +298,15 @@ export function WaveformPlayer({
           >
             <Heart className={`w-4 h-4 ${track.liked ? "fill-[#7DD3FC]" : ""}`} />
           </button>
-          <a
-            href={`${track.audioUrl}?download=1`}
-            download
+          <button
+ type="button"
             onClick={() => onDownload?.(track)}
             aria-label={`Download ${track.title}`}
             className="md:hidden p-2 rounded-md text-slate-400 hover:text-white transition-colors"
             title={`Download ${track.format.toUpperCase()}`}
           >
             <Download className="w-4 h-4" />
-          </a>
+          </button>
         </div>
       </div>
 
@@ -410,16 +409,15 @@ export function WaveformPlayer({
         >
           <ListMusic className="w-4 h-4" />
         </button>
-        <a
-          href={`${track.audioUrl}?download=1`}
-          download
+        <button
+ type="button"
           onClick={() => onDownload?.(track)}
           aria-label="Download audio file"
           className="p-2 text-slate-400 hover:text-white transition-colors rounded-md"
           title={`Download ${track.format.toUpperCase()}`}
         >
           <Download className="w-4 h-4" />
-        </a>
+        </button>
         <button
           onClick={() => setMuted((m) => !m)}
           aria-label={muted ? "Unmute" : "Mute"}

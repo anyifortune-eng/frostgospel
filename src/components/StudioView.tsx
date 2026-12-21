@@ -28,6 +28,7 @@ import {
   Volume2,
   Wand2,
 } from "lucide-react";
+import { saveBlob } from "../lib/download";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readJsonResponse } from "../lib/safeJson";
 import {
@@ -1291,15 +1292,8 @@ export function StudioView({
     setBusyLabel("Exporting stereo WAV...");
     try {
       const wavBlob = await renderMixdownToWav(tracks, masterGain, masterProfile);
-      const url = URL.createObjectURL(wavBlob);
-      const a = document.createElement("a");
       const safeName = projectTitle.trim().replace(/[^a-z0-9-_]+/gi, "_").slice(0, 48) || "FrostGospel_Mix";
-      a.href = url;
-      a.download = `${safeName}_${bpm}BPM.wav`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(wavBlob, `${safeName}_${bpm}BPM.wav`);
       onToast("Downloaded stereo 16-bit WAV mixdown.");
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Export failed.", "err");

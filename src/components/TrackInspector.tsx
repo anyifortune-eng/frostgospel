@@ -1,3 +1,4 @@
+import { saveBlob } from "../lib/download";
 import {
   AudioLines,
   Copy,
@@ -148,14 +149,7 @@ export function TrackInspector({
       .filter((line) => line !== undefined)
       .join("\n");
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${track.title.replace(/[^a-z0-9-_]+/gi, "_").slice(0, 60) || "lyrics"}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, `${track.title.replace(/[^a-z0-9-_]+/gi, "_").slice(0, 60) || "lyrics"}.txt`);
   };
 
   return (
@@ -269,16 +263,15 @@ export function TrackInspector({
               >
                 <Heart className={`w-3.5 h-3.5 ${track.liked ? "fill-[#7DD3FC]" : ""}`} />
               </button>
-              <a
-                href={`${track.audioUrl}?download=1`}
-                download
+              <button
+ type="button"
                 onClick={() => onDownload?.(track)}
                 aria-label="Download track"
                 className="p-1.5 rounded-md border border-white/[0.08] text-slate-400 hover:text-white transition-colors"
                 title={`Download ${track.format.toUpperCase()}`}
               >
                 <Download className="w-3.5 h-3.5" />
-              </a>
+              </button>
             </div>
           </div>
         </div>

@@ -1284,15 +1284,14 @@ export function AdminPanel({
                       </td>
                       <td className="px-5 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
-                          <a
-                            href={`${track.audioUrl}?download=1`}
-                            download
+                          <button
+ type="button"
                             onClick={() => onDownloadTrack(track)}
                             aria-label={`Download ${track.title}`}
                             className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/[0.06]"
                           >
                             <Download className="w-3.5 h-3.5" />
-                          </a>
+                          </button>
                           <button
                             type="button"
                             onClick={() => void onDeleteTrack(track)}
