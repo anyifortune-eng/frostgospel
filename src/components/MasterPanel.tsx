@@ -2,7 +2,14 @@ import { Download, Gauge, Loader2, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { saveBlob } from "../lib/download";
 import { readJsonResponse } from "../lib/safeJson";
-import { MASTER_PROFILES, masterAudioBlob, type MasterProfileId } from "../lib/studioAudio";
+import {
+  MASTER_INTENSITY_DEFAULT,
+  MASTER_INTENSITY_MAX,
+  MASTER_INTENSITY_MIN,
+  MASTER_PROFILES,
+  masterAudioBlob,
+  type MasterProfileId,
+} from "../lib/studioAudio";
 import type { Track } from "../types";
 
 interface MasterPanelProps {
@@ -16,6 +23,7 @@ const CHOICES = MASTER_PROFILES.filter((p) => p.id !== "off");
 /** One-tap mastering for a finished song. Runs in the browser, so it is free. */
 export function MasterPanel({ track, onSaved, onToast }: MasterPanelProps) {
   const [profile, setProfile] = useState<MasterProfileId>("warm-gospel");
+  const [intensity, setIntensity] = useState(MASTER_INTENSITY_DEFAULT);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +36,7 @@ export function MasterPanel({ track, onSaved, onToast }: MasterPanelProps) {
       return null;
     });
     setError(null);
-  }, [track.id, profile]);
+  }, [track.id, profile, intensity]);
 
   useEffect(() => () => setResult((prev) => (prev ? (URL.revokeObjectURL(prev.url), null) : null)), []);
 
@@ -38,7 +46,7 @@ export function MasterPanel({ track, onSaved, onToast }: MasterPanelProps) {
     try {
       const res = await fetch(track.audioUrl);
       if (!res.ok) throw new Error("Could not load this song's audio.");
-      const mastered = await masterAudioBlob(await res.arrayBuffer(), profile);
+      const mastered = await masterAudioBlob(await res.arrayBuffer(), profile, intensity);
       setResult({
         blob: mastered.blob,
         url: URL.createObjectURL(mastered.blob),
@@ -65,7 +73,7 @@ export function MasterPanel({ track, onSaved, onToast }: MasterPanelProps) {
       const form = new FormData();
       form.append("audio", result.blob, `${safeName}_mastered.wav`);
       form.append("title", `${track.title.slice(0, 66)} (Mastered)`);
-      form.append("masterProfile", profile);
+      form.append("masterProfile", `${profile}@${intensity}`);
       form.append("trackCount", "1");
       form.append("workspaceId", track.workspaceId);
       const res = await fetch("/api/studio/save-mix", { method: "POST", body: form });
@@ -106,6 +114,26 @@ export function MasterPanel({ track, onSaved, onToast }: MasterPanelProps) {
         ))}
       </div>
       <p className="text-[11px] text-slate-500">{current.description}</p>
+
+      <label className="block space-y-1">
+        <span className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Strength</span>
+          <span className="font-mono tabular-nums text-white">
+            {intensity} / {MASTER_INTENSITY_MAX}
+            {intensity === MASTER_INTENSITY_DEFAULT ? " (normal)" : intensity < MASTER_INTENSITY_DEFAULT ? " (lighter)" : " (stronger)"}
+          </span>
+        </span>
+        <input
+          type="range"
+          min={MASTER_INTENSITY_MIN}
+          max={MASTER_INTENSITY_MAX}
+          step={1}
+          value={intensity}
+          onChange={(e) => setIntensity(Number(e.target.value))}
+          aria-label="Mastering strength"
+          className="w-full accent-[#7DD3FC]"
+        />
+      </label>
 
       {error && <p className="text-[11px] text-rose-300">{error}</p>}
 

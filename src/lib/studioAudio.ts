@@ -491,11 +491,33 @@ export function normalizeAudioBuffer(ctx: AudioContext, src: AudioBuffer, target
   return out;
 }
 
+/** Mastering strength, like BandLab's intensity: 1 (a light touch) to 11 (strong). 6 = the preset as designed. */
+export const MASTER_INTENSITY_MIN = 1;
+export const MASTER_INTENSITY_MAX = 11;
+export const MASTER_INTENSITY_DEFAULT = 6;
+
+/** Returns the preset scaled to the chosen strength. */
+export function scaleMasterProfile(profile: MasterProfile, intensity: number = MASTER_INTENSITY_DEFAULT): MasterProfile {
+  const level = Math.max(MASTER_INTENSITY_MIN, Math.min(MASTER_INTENSITY_MAX, Math.round(Number(intensity) || MASTER_INTENSITY_DEFAULT)));
+  const amount = 0.15 + ((level - 1) * 0.85) / (MASTER_INTENSITY_DEFAULT - 1); // 1 -> 0.15, 6 -> 1.0, 11 -> 1.85
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  return {
+    ...profile,
+    lowDb: clamp(profile.lowDb * amount, -12, 12),
+    midDb: clamp(profile.midDb * amount, -12, 12),
+    highDb: clamp(profile.highDb * amount, -12, 12),
+    compThreshold: clamp(profile.compThreshold * amount, -40, -1),
+    compRatio: clamp(1 + (profile.compRatio - 1) * amount, 1, 12),
+    makeupGain: clamp(1 + (profile.makeupGain - 1) * amount, 1, 2),
+  };
+}
+
 export function buildMasteringBus(
   ctx: BaseAudioContext,
   destination: AudioNode,
   profileId: MasterProfileId,
-  masterGainValue: number
+  masterGainValue: number,
+  intensity: number = MASTER_INTENSITY_DEFAULT
 ): {
   input: AudioNode;
   lowFilter: BiquadFilterNode;
@@ -504,7 +526,10 @@ export function buildMasteringBus(
   comp: DynamicsCompressorNode;
   masterGain: GainNode;
 } {
-  const profile = MASTER_PROFILES.find((p) => p.id === profileId) || MASTER_PROFILES[0];
+  const profile = scaleMasterProfile(
+    MASTER_PROFILES.find((p) => p.id === profileId) || MASTER_PROFILES[0],
+    intensity
+  );
 
   const lowFilter = ctx.createBiquadFilter();
   lowFilter.type = "lowshelf";
@@ -1028,7 +1053,8 @@ export const MASTER_MAX_SECONDS = 600;
  */
 export async function masterAudioBlob(
   source: ArrayBuffer,
-  profileId: MasterProfileId
+  profileId: MasterProfileId,
+  intensity: number = MASTER_INTENSITY_DEFAULT
 ): Promise<{ blob: Blob; peakBeforeDb: number; gainDb: number; seconds: number }> {
   const sampleRate = 44100;
   const decoder = new OfflineAudioContext(2, 1, sampleRate);
@@ -1037,7 +1063,7 @@ export async function masterAudioBlob(
     throw new Error("This song is longer than 10 minutes. Mastering supports up to 10 minutes.");
   }
   const offline = new OfflineAudioContext(2, Math.ceil((decoded.duration + 0.4) * sampleRate), sampleRate);
-  const bus = buildMasteringBus(offline, offline.destination, profileId, 1);
+  const bus = buildMasteringBus(offline, offline.destination, profileId, 1, intensity);
   const src = offline.createBufferSource();
   src.buffer = decoded;
   src.connect(bus.input);

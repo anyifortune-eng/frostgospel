@@ -2,7 +2,7 @@
 
 Read this first if you are an AI (or a person) picking the project up. It says where work stopped, what is left, how to check things, and the rules from the owner.
 
-Last updated: 2026-12-21 (Lagos). Owner: Tony (GitHub `anyifortune-eng`). Live site: frostgospel.ai.studio (built in Google AI Studio).
+Last updated: 2026-12-21 (Lagos). Owner: Fortune Anyi (GitHub `anyifortune-eng`). Live site: frostgospel.ai.studio (built in Google AI Studio).
 
 ## Goal
 Make FrostGospel an AI music studio that matches **Suno** and **BandLab**, built on free tools only (Firebase free plan, Cloudinary free plan, Gemini free tier, browser Web Audio, free hosting). Paid plans stay switched off until **February 2, 2027**.
