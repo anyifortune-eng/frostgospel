@@ -994,3 +994,61 @@ export async function renderDrumPatternToBuffer(
 
   return offline.startRendering();
 }
+
+/**
+ * Scales the audio so its loudest sample sits at `targetDb` (default -1 dBFS).
+ * Returns the peak found before scaling (0..1) and the gain that was applied.
+ * Works on plain arrays so it can be tested without a browser.
+ */
+export function peakNormalize(
+  channels: Float32Array[],
+  targetDb = -1
+): { peakBefore: number; gain: number } {
+  let peak = 0;
+  for (const ch of channels) {
+    for (let i = 0; i < ch.length; i++) {
+      const v = Math.abs(ch[i]);
+      if (v > peak) peak = v;
+    }
+  }
+  if (peak < 1e-5) return { peakBefore: peak, gain: 1 };
+  const gain = Math.pow(10, targetDb / 20) / peak;
+  for (const ch of channels) {
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.max(-1, Math.min(1, ch[i] * gain));
+  }
+  return { peakBefore: peak, gain };
+}
+
+export const MASTER_MAX_SECONDS = 600;
+
+/**
+ * Masters a finished song: runs it through the same EQ + compressor chain the
+ * Studio uses, then sets the peak to -1 dBFS so it is as loud as it can be
+ * without clipping. Everything happens in the browser, so it costs nothing.
+ */
+export async function masterAudioBlob(
+  source: ArrayBuffer,
+  profileId: MasterProfileId
+): Promise<{ blob: Blob; peakBeforeDb: number; gainDb: number; seconds: number }> {
+  const sampleRate = 44100;
+  const decoder = new OfflineAudioContext(2, 1, sampleRate);
+  const decoded = await decoder.decodeAudioData(source.slice(0));
+  if (decoded.duration > MASTER_MAX_SECONDS) {
+    throw new Error("This song is longer than 10 minutes. Mastering supports up to 10 minutes.");
+  }
+  const offline = new OfflineAudioContext(2, Math.ceil((decoded.duration + 0.4) * sampleRate), sampleRate);
+  const bus = buildMasteringBus(offline, offline.destination, profileId, 1);
+  const src = offline.createBufferSource();
+  src.buffer = decoded;
+  src.connect(bus.input);
+  src.start(0);
+  const rendered = await offline.startRendering();
+  const channels = Array.from({ length: rendered.numberOfChannels }, (_, i) => rendered.getChannelData(i));
+  const { peakBefore, gain } = peakNormalize(channels, -1);
+  return {
+    blob: audioBufferToWavBlob(rendered),
+    peakBeforeDb: peakBefore > 0 ? 20 * Math.log10(peakBefore) : -Infinity,
+    gainDb: 20 * Math.log10(gain),
+    seconds: decoded.duration,
+  };
+}

@@ -1,4 +1,5 @@
 import { saveBlob } from "../lib/download";
+import { MasterPanel } from "./MasterPanel";
 import {
   AudioLines,
   Copy,
@@ -47,6 +48,8 @@ interface TrackInspectorProps {
     }
   ) => Promise<void>;
   onRegenerateCover: (track: Track) => Promise<void>;
+  onMasteredSaved?: (track: Track) => void;
+  onToast?: (text: string, type?: "ok" | "err") => void;
 }
 
 const STEM_QUICK_ACTIONS = [
@@ -74,6 +77,8 @@ export function TrackInspector({
   onOpenInStudio,
   onEditTrack,
   onRegenerateCover,
+  onMasteredSaved,
+  onToast,
 }: TrackInspectorProps) {
   const [tab, setTab] = useState<"lyrics" | "studio">("lyrics");
   const [editType, setEditType] = useState<EditType>("extend");
@@ -418,6 +423,7 @@ export function TrackInspector({
           </div>
         ) : (
           <div className="space-y-4">
+            <MasterPanel track={track} onSaved={onMasteredSaved} onToast={onToast} />
             {!track.canEdit ? (
               <div className="p-4 rounded-lg bg-[#141A24] border border-white/[0.08] space-y-3">
                 <p className="text-xs text-slate-300 leading-relaxed">

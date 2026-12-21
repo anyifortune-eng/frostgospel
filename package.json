@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "test:social": "tsx server/social.test.ts",
     "test:personas": "tsx server/personas.test.ts",
-    "test": "npm run test:social && npm run test:personas"
+    "test": "npm run test:social && npm run test:personas && npm run test:master",
+    "test:master": "tsx src/lib/studioAudio.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

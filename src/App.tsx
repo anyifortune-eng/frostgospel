@@ -2057,6 +2057,8 @@ export default function App() {
                   onDownload={handleDownloadTrack}
                   onEditTrack={handleEditTrack}
                   onRegenerateCover={handleRegenerateCover}
+                  onMasteredSaved={(saved) => setTracks((prev) => [saved, ...prev])}
+                  onToast={showToast}
                 />
               </div>
             </div>
