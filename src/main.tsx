@@ -3,8 +3,10 @@ import App from './App.tsx';
 import {ErrorBoundary} from './components/ErrorBoundary.tsx';
 import './index.css';
 import {installApiAuth} from './lib/apiAuth.ts';
+import {registerServiceWorker} from './lib/pwa.ts';
 
 installApiAuth();
+registerServiceWorker();
 
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>

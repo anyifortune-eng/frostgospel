@@ -1,6 +1,7 @@
 import {
   Check,
   Compass,
+  Download,
   FolderKanban,
   Library,
   Loader2,
@@ -22,6 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminPanel } from "./components/AdminPanel";
 import { AuthModal } from "./components/AuthModal";
 import { CommunityView } from "./components/CommunityView";
+import { usePwaInstall } from "./lib/pwa";
 import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { BillingModal } from "./components/BillingModal";
@@ -141,6 +143,8 @@ export default function App() {
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const { canInstall, install: installApp } = usePwaInstall();
 
   const showToast = useCallback((text: string, type: "ok" | "err" = "ok") => {
     setToast({ type, text });
@@ -1315,6 +1319,23 @@ export default function App() {
 
           {/* Account, Google Sign-In, Credits & Admin */}
           <div className="mt-auto pt-4 border-t border-white/[0.06] space-y-2.5">
+            {canInstall && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const result = await installApp();
+                  if (result === "ios-hint") {
+                    showToast("On iPhone: tap the Share button, then Add to Home Screen.");
+                  } else if (result === "accepted") {
+                    showToast("FrostGospel is installing on your device.");
+                  }
+                }}
+                className="w-full mb-2 flex items-center gap-2.5 px-3 py-2 rounded-lg border border-[#7DD3FC]/30 bg-[#7DD3FC]/[0.07] text-xs font-medium text-[#BAE6FD] hover:bg-[#7DD3FC]/[0.14] transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                Install app
+              </button>
+            )}
             {authUser ? (
               <div className="rounded-lg bg-[#101620] border border-white/[0.08] p-2.5 space-y-2">
                 <div className="flex items-center gap-2.5">
