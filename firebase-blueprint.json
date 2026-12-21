@@ -1,0 +1,111 @@
+{
+  "entities": {
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Private profile and role metadata isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "StudioConfig": {
+      "title": "StudioConfig",
+      "description": "Public non-PII FrostGospel studio configuration managed by the verified admin.",
+      "type": "object",
+      "properties": {
+        "dailyFreeCredits": {
+          "type": "integer"
+        },
+        "weeklyProPriceNgn": {
+          "type": "integer"
+        },
+        "weeklyProLimit": {
+          "type": "integer"
+        },
+        "defaultModel": {
+          "type": "string",
+          "enum": ["lyria-4", "lyria-3-clip-preview", "frost-synth"]
+        },
+        "defaultFormat": {
+          "type": "string",
+          "enum": ["mp3", "wav"]
+        },
+        "allowDownloads": {
+          "type": "boolean"
+        },
+        "allowGenerations": {
+          "type": "boolean"
+        },
+        "allowPromoCodes": {
+          "type": "boolean"
+        },
+        "announcement": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "dailyFreeCredits",
+        "weeklyProPriceNgn",
+        "weeklyProLimit",
+        "defaultModel",
+        "defaultFormat",
+        "allowDownloads",
+        "allowGenerations",
+        "allowPromoCodes",
+        "announcement",
+        "updatedBy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated private account profile per user (info document)."
+    },
+    "/studio/{configId}": {
+      "schema": { "$ref": "#/entities/StudioConfig" },
+      "description": "Publicly readable non-PII studio configuration written only by the verified admin."
+    }
+  }
+}

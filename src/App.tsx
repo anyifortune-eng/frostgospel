@@ -1,0 +1,1907 @@
+import {
+  Check,
+  Compass,
+  FolderKanban,
+  Library,
+  Loader2,
+  LogIn,
+  LogOut,
+  Mail,
+  Menu,
+  Music2,
+  Play,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sliders,
+  X,
+} from "lucide-react";
+import { onAuthStateChanged, type User } from "firebase/auth";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AdminPanel } from "./components/AdminPanel";
+import { AuthModal } from "./components/AuthModal";
+import { BillingModal } from "./components/BillingModal";
+import { CreatePanel, type ComposerState } from "./components/CreatePanel";
+import { ExploreView } from "./components/ExploreView";
+import { GoogleLogo } from "./components/GoogleLogo";
+import { LibraryView } from "./components/LibraryView";
+import { LoadScreen } from "./components/LoadScreen";
+import { StudioView } from "./components/StudioView";
+import { TrackCard } from "./components/TrackCard";
+import { TrackInspector } from "./components/TrackInspector";
+import { WaveformPlayer } from "./components/WaveformPlayer";
+import { WelcomeFlow } from "./components/WelcomeFlow";
+import { WorkspacesView } from "./components/WorkspacesView";
+import { EXPLORE_TEMPLATES } from "./data/presets";
+import { readJsonResponse } from "./lib/safeJson";
+import {
+  auth,
+  getAuthBearerHeader,
+  isVerifiedAdminUser,
+  resendVerificationEmail,
+  signInWithGoogleFree,
+  signOutAccount,
+  syncUserProfile,
+  testFirestoreConnection,
+} from "./lib/firebase";
+import type {
+  AdminSettings,
+  BillingStatus,
+  CustomSetting,
+  EditType,
+  ExploreTemplate,
+  GenerationStep,
+  ModelChoice,
+  NavTab,
+  OutputFormat,
+  Track,
+  Workspace,
+} from "./types";
+
+const INITIAL_COMPOSER: ComposerState = {
+  mode: "custom",
+  description: "",
+  title: "",
+  stylePrompt:
+    "Atmospheric modern gospel, soaring choir harmonies, Hammond B3 organ, warm felt piano, crisp live snare, 82 BPM",
+  excludeStyles: "",
+  lyrics: `[Intro | soft felt piano]
+
+[Verse 1 | intimate lead vocal]
+Cold glass holds the silver morning light
+Quiet mercy carried through the night
+
+[Chorus | soaring stacked harmonies]
+Frost gives way beneath the rising sun
+Every waiting heart is made as one`,
+  instrumental: false,
+  vocalGender: "choir",
+  weirdness: 40,
+  styleInfluence: 75,
+  durationTarget: "90 seconds",
+  outputFormat: "wav",
+  model: "frost-synth",
+  imageModel: "lyria-3.5",
+  workspaceId: "default",
+  generateCover: false,
+};
+
+const DEFAULT_BILLING: BillingStatus = {
+  plan: "free",
+  isAdmin: true,
+  isUnlimited: true,
+  creditsRemaining: 3,
+  dailyFreeLimit: 3,
+  nextDailyResetAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  weeklyLimit: 100,
+  priceNgnWeekly: 1000,
+  renewsAt: null,
+  totalGenerated: 0,
+  demoMode: true,
+  paystackEnabled: false,
+  paymentProvider: "demo",
+};
+
+function formatShortReset(iso: string): string {
+  const diffMs = new Date(iso).getTime() - Date.now();
+  if (Number.isNaN(diffMs) || diffMs <= 0) return "soon";
+  const hours = Math.floor(diffMs / (1000 * 60 * 60));
+  const mins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+  return `${hours}h ${mins}m`;
+}
+
+export default function App() {
+  const [nav, setNav] = useState<NavTab>("create");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([
+    { id: "default", name: "Main Studio", createdAt: new Date().toISOString() },
+  ]);
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [billing, setBilling] = useState<BillingStatus>(DEFAULT_BILLING);
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [customSettings, setCustomSettings] = useState<CustomSetting[]>([]);
+  const [showBillingModal, setShowBillingModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [resendingVerify, setResendingVerify] = useState(false);
+  const [loadingState, setLoadingState] = useState(true);
+  const [entryPhase, setEntryPhase] = useState<"boot" | "auth" | "intent" | "app">("boot");
+  const initialAuthEvaluatedRef = useRef(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [feedSearch, setFeedSearch] = useState("");
+  const [feedFilter, setFeedFilter] = useState<"all" | "vocal" | "instrumental" | "pinned" | "frost-synth" | "lyria">("all");
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((text: string, type: "ok" | "err" = "ok") => {
+    setToast({ type, text });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const [composer, setComposer] = useState<ComposerState>(INITIAL_COMPOSER);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationLabel, setGenerationLabel] = useState("Composing music...");
+  const [generationSteps, setGenerationSteps] = useState<GenerationStep[]>([]);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [isEditing, setIsEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
+  const [studioTrackToLoad, setStudioTrackToLoad] = useState<Track | null>(null);
+  const [studioBlueprintToLoad, setStudioBlueprintToLoad] = useState<ExploreTemplate | null>(null);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>("default");
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
+  const [repeat, setRepeat] = useState(false);
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  const activeTrack = useMemo(
+    () => tracks.find((t) => t.id === activeTrackId) || null,
+    [tracks, activeTrackId]
+  );
+
+  const selectedTrack = useMemo(
+    () => tracks.find((t) => t.id === selectedTrackId) || null,
+    [tracks, selectedTrackId]
+  );
+
+  const wsMap = useMemo(() => {
+    const map = new Map<string, string>();
+    workspaces.forEach((w) => map.set(w.id, w.name));
+    return map;
+  }, [workspaces]);
+
+  // Initial state load from server
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/state");
+        if (!res.ok) return;
+        const data = await readJsonResponse<{
+          workspaces: Workspace[];
+          tracks: Track[];
+          billing?: BillingStatus;
+          settings?: AdminSettings;
+          customSettings?: CustomSetting[];
+        }>(res);
+        if (Array.isArray(data.workspaces) && data.workspaces.length > 0) {
+          setWorkspaces(data.workspaces);
+        }
+        if (Array.isArray(data.tracks)) {
+          setTracks(data.tracks);
+        }
+        if (data.billing) {
+          setBilling(data.billing);
+        }
+        if (data.settings) {
+          setSettings(data.settings);
+        }
+        if (Array.isArray(data.customSettings)) {
+          setCustomSettings(data.customSettings);
+        }
+      } catch {
+        // Keep clean initial empty state
+      } finally {
+        setLoadingState(false);
+      }
+    })();
+  }, []);
+
+  // Fast Firebase Auth check + initial startup gate routing
+  useEffect(() => {
+    void testFirestoreConnection();
+    const fallbackTimer = window.setTimeout(() => {
+      if (!initialAuthEvaluatedRef.current) {
+        initialAuthEvaluatedRef.current = true;
+        setAuthReady(true);
+        setEntryPhase("auth");
+      }
+    }, 1500);
+
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!initialAuthEvaluatedRef.current) {
+        initialAuthEvaluatedRef.current = true;
+        window.clearTimeout(fallbackTimer);
+        setEntryPhase(user ? "app" : "auth");
+      }
+      if (user) {
+        void syncUserProfile(user).catch(() => {});
+      }
+    });
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      unsub();
+    };
+  }, []);
+
+  const handleSignInGoogle = useCallback(async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setError(null);
+    setErrorCode(null);
+    try {
+      const user = await signInWithGoogleFree();
+      if (user) {
+        setAuthUser(user);
+        setShowAuthModal(false);
+        setEntryPhase((prev) => (prev === "auth" ? "intent" : prev));
+        showToast(
+          isVerifiedAdminUser(user)
+            ? `Welcome back, ${user.displayName?.split(" ")[0] || "Admin"}!`
+            : `Signed in as ${user.displayName || user.email}`
+        );
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not complete Google Sign-In.";
+      showToast(msg, "err");
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [authBusy, showToast]);
+
+  const handleEmailAuthSuccess = useCallback(
+    (user: User, message: string) => {
+      setAuthUser(user);
+      setShowAuthModal(false);
+      setEntryPhase((prev) => (prev === "auth" ? "intent" : prev));
+      showToast(message);
+    },
+    [showToast]
+  );
+
+  const handleResendVerification = useCallback(async () => {
+    if (resendingVerify) return;
+    setResendingVerify(true);
+    try {
+      await resendVerificationEmail();
+      showToast("Verification email sent. Check your inbox.");
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Could not send verification email.",
+        "err"
+      );
+    } finally {
+      setResendingVerify(false);
+    }
+  }, [resendingVerify, showToast]);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOutAccount();
+      setAuthUser(null);
+      setEntryPhase("auth");
+      showToast("Signed out.");
+    } catch {
+      // Ignore transient sign-out errors
+    }
+  }, [showToast]);
+
+  // Elapsed timer during real generation
+  useEffect(() => {
+    if (isGenerating) {
+      setElapsedSec(0);
+      timerRef.current = window.setInterval(() => {
+        setElapsedSec((s) => s + 1);
+      }, 1000);
+    } else if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearInterval(timerRef.current);
+      }
+    };
+  }, [isGenerating]);
+
+  // Sync audio playback when active track changes
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !activeTrack) return;
+    if (audio.dataset.trackId !== activeTrack.id) {
+      audio.src = activeTrack.audioUrl;
+      audio.dataset.trackId = activeTrack.id;
+      audio.load();
+    }
+    if (isPlaying) {
+      audio.play().catch(() => setIsPlaying(false));
+    } else {
+      audio.pause();
+    }
+  }, [activeTrack, isPlaying]);
+
+  const handlePlay = useCallback(
+    (track: Track) => {
+      if (activeTrackId === track.id) {
+        setIsPlaying((p) => !p);
+      } else {
+        setActiveTrackId(track.id);
+        setIsPlaying(true);
+      }
+    },
+    [activeTrackId]
+  );
+
+  const handleNext = useCallback(() => {
+    if (tracks.length === 0) return;
+    if (shuffle && tracks.length > 1) {
+      const candidates = tracks.filter((t) => t.id !== activeTrackId);
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      if (pick) {
+        setActiveTrackId(pick.id);
+        setIsPlaying(true);
+      }
+      return;
+    }
+    const idx = tracks.findIndex((t) => t.id === activeTrackId);
+    const next = tracks[(idx + 1) % tracks.length];
+    if (next) {
+      if (next.id === activeTrackId && audioRef.current) {
+        audioRef.current.currentTime = 0;
+        audioRef.current.play().catch(() => setIsPlaying(false));
+      }
+      setActiveTrackId(next.id);
+      setIsPlaying(true);
+    }
+  }, [tracks, activeTrackId, shuffle]);
+
+  const handleTrackEnded = useCallback(() => {
+    if (tracks.length <= 1) {
+      setIsPlaying(false);
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+      }
+      return;
+    }
+    handleNext();
+  }, [tracks.length, handleNext]);
+
+  const handlePrev = useCallback(() => {
+    if (tracks.length === 0) return;
+    const audio = audioRef.current;
+    if (audio && audio.currentTime > 4) {
+      audio.currentTime = 0;
+      return;
+    }
+    const idx = tracks.findIndex((t) => t.id === activeTrackId);
+    const prev = tracks[(idx - 1 + tracks.length) % tracks.length];
+    if (prev) {
+      if (prev.id === activeTrackId && audio) {
+        audio.currentTime = 0;
+        audio.play().catch(() => setIsPlaying(false));
+      }
+      setActiveTrackId(prev.id);
+      setIsPlaying(true);
+    }
+  }, [tracks, activeTrackId]);
+
+  const handleOpenInStudio = useCallback((track: Track) => {
+    setIsPlaying(false);
+    if (audioRef.current) audioRef.current.pause();
+    setSelectedTrackId(null);
+    setStudioTrackToLoad(track);
+    setNav("studio");
+    setMobileMenuOpen(false);
+  }, []);
+
+  // Global keyboard shortcuts (Space play/pause, Left/Right seek)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (nav === "studio") return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.code === "Space" && activeTrack) {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (e.code === "ArrowRight" && audioRef.current) {
+        audioRef.current.currentTime = Math.min(
+          audioRef.current.duration || 0,
+          audioRef.current.currentTime + 5
+        );
+      } else if (e.code === "ArrowLeft" && audioRef.current) {
+        audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 5);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeTrack, nav]);
+
+  // Generate song via real-time SSE stream (FrostSynth Free AI or Lyria 4)
+  const runStreamGeneration = async (overrideModel?: ModelChoice) => {
+    const modelToUse = overrideModel ?? composer.model;
+    const formatToUse: OutputFormat =
+      modelToUse === "frost-synth"
+        ? "wav"
+        : modelToUse === "lyria-3-clip-preview"
+        ? "mp3"
+        : composer.outputFormat;
+
+    setError(null);
+    setErrorCode(null);
+    setGenerationLabel(
+      modelToUse === "frost-synth"
+        ? "FrostSynth composing..."
+        : modelToUse === "lyria-3-clip-preview"
+        ? "Generating 30s clip..."
+        : "Composing full song..."
+    );
+    setGenerationSteps(
+      modelToUse === "frost-synth"
+        ? [
+            { id: "thinking", label: "Thinking", detail: "Preparing musical blueprint", status: "active" },
+            { id: "composing", label: "Composing score", status: "pending" },
+            { id: "synthesizing", label: "Rendering audio", status: "pending" },
+            { id: "mastering", label: "Finalizing", status: "pending" },
+          ]
+        : [
+            { id: "thinking", label: "Thinking", detail: "Preparing lyrics & metatags", status: "active" },
+            { id: "composing", label: "Composing vocals & mix", status: "pending" },
+            { id: "mastering", label: "Finalizing", status: "pending" },
+          ]
+    );
+    setIsGenerating(true);
+
+    try {
+      const authHeaders = await getAuthBearerHeader();
+      const res = await fetch("/api/tracks/generate-stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          mode: composer.mode === "custom" ? "custom" : "simple",
+          description: composer.description,
+          title: composer.title,
+          stylePrompt: composer.stylePrompt,
+          excludeStyles: composer.excludeStyles,
+          lyrics: composer.lyrics,
+          instrumental: composer.instrumental,
+          vocalGender: composer.vocalGender,
+          weirdness: composer.weirdness,
+          styleInfluence: composer.styleInfluence,
+          durationTarget: composer.durationTarget,
+          outputFormat: formatToUse,
+          model: modelToUse,
+          workspaceId: composer.workspaceId,
+          generateCover: composer.generateCover,
+        }),
+      });
+
+      if (!res.ok || !res.body) {
+        const errData = await readJsonResponse<{ error?: string }>(res).catch(() => ({} as { error?: string }));
+        throw new Error(errData.error || "Failed to start generation stream.");
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() || "";
+
+        for (const frame of frames) {
+          const eventMatch = frame.match(/^event:\s*(.+)$/m);
+          const dataMatch = frame.match(/^data:\s*(.+)$/m);
+          if (!eventMatch || !dataMatch) continue;
+          const eventType = eventMatch[1].trim();
+          const payload = JSON.parse(dataMatch[1]);
+
+          if (eventType === "step") {
+            const step = payload as GenerationStep;
+            setGenerationLabel(`${step.label}...`);
+            setGenerationSteps((prev) => {
+              const exists = prev.some((s) => s.id === step.id);
+              if (!exists) return [...prev, step];
+              return prev.map((s) => (s.id === step.id ? { ...s, ...step } : s));
+            });
+          } else if (eventType === "complete") {
+            const created = payload.track as Track;
+            setTracks((prev) => [created, ...prev]);
+            if (payload.billing) setBilling(payload.billing as BillingStatus);
+            setActiveTrackId(created.id);
+            setSelectedTrackId(created.id);
+            setIsPlaying(true);
+          } else if (eventType === "error") {
+            const code = typeof payload.code === "string" ? payload.code : "GENERATION_FAILED";
+            setErrorCode(code);
+            setError(payload.message || "Generation failed.");
+            setGenerationSteps((prev) =>
+              prev.map((s) => (s.status === "active" ? { ...s, status: "error" } : s))
+            );
+            if (code === "CREDITS_EXHAUSTED") {
+              setShowBillingModal(true);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Generation failed.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleGenerateTrack = async () => {
+    await runStreamGeneration();
+  };
+
+  const handleSwitchToFreeAndGenerate = () => {
+    setComposer((prev) => ({ ...prev, model: "frost-synth", outputFormat: "wav" }));
+    runStreamGeneration("frost-synth").catch(() => {});
+  };
+
+  const refreshBilling = useCallback(async () => {
+    try {
+      const res = await fetch("/api/billing/status");
+      if (!res.ok) return;
+      const data = await readJsonResponse<BillingStatus>(res);
+      setBilling(data);
+    } catch {
+      // ignore non-fatal billing sync failure
+    }
+  }, []);
+
+  const handleActivatePro = async (): Promise<string> => {
+    const authHeaders = await getAuthBearerHeader();
+    const res = await fetch("/api/billing/activate", { method: "POST", headers: authHeaders });
+    const data = await readJsonResponse<{ error?: string; billing?: BillingStatus; message?: string }>(res);
+    if (!res.ok) throw new Error(data.error || "Activation failed.");
+    if (data.billing) setBilling(data.billing);
+    return data.message || "Pro Weekly Pass activated.";
+  };
+
+  const handleCancelPro = async (): Promise<string> => {
+    const res = await fetch("/api/billing/cancel", { method: "POST" });
+    const data = await readJsonResponse<{ error?: string; billing?: BillingStatus; message?: string }>(res);
+    if (!res.ok) throw new Error(data.error || "Update failed.");
+    if (data.billing) setBilling(data.billing);
+    return data.message || "Returned to Free tier.";
+  };
+
+  const handleRedeemCode = async (code: string): Promise<string> => {
+    const res = await fetch("/api/billing/redeem", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    const data = await readJsonResponse<{ error?: string; billing?: BillingStatus; message?: string }>(res);
+    if (!res.ok) throw new Error(data.error || "Invalid promo code.");
+    if (data.billing) setBilling(data.billing);
+    return data.message || "Credits added.";
+  };
+
+  // Generate from Image
+  const handleGenerateFromImage = async (file: File) => {
+    setError(null);
+    setGenerationLabel("Scoring image...");
+    setIsGenerating(true);
+    try {
+      const form = new FormData();
+      form.append("image", file);
+      form.append("prompt", composer.description);
+      form.append("title", composer.title);
+      form.append("instrumental", String(composer.instrumental));
+      form.append("model", composer.imageModel);
+      form.append("workspaceId", composer.workspaceId);
+
+      const res = await fetch("/api/tracks/generate-image", {
+        method: "POST",
+        body: form,
+      });
+      const data = await readJsonResponse<Track & { error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Failed to score image.");
+      const created = data as Track;
+      setTracks((prev) => [created, ...prev]);
+      setActiveTrackId(created.id);
+      setSelectedTrackId(created.id);
+      setIsPlaying(true);
+      void refreshBilling();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Image-to-music failed.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  // Generate from Instrumental Reference Upload
+  const handleGenerateFromReference = async (file: File) => {
+    setError(null);
+    setGenerationLabel("Arranging reference...");
+    setIsGenerating(true);
+    try {
+      const form = new FormData();
+      form.append("audio", file);
+      form.append("prompt", composer.description);
+      form.append("title", composer.title);
+      form.append("outputFormat", composer.outputFormat);
+      form.append("workspaceId", composer.workspaceId);
+      form.append("generateCover", String(composer.generateCover));
+
+      const res = await fetch("/api/tracks/generate-reference", {
+        method: "POST",
+        body: form,
+      });
+      const data = await readJsonResponse<Track & { error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Failed to arrange audio reference.");
+      const created = data as Track;
+      setTracks((prev) => [created, ...prev]);
+      setActiveTrackId(created.id);
+      setSelectedTrackId(created.id);
+      setIsPlaying(true);
+      void refreshBilling();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Audio arrangement failed.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  // Multi-turn edit (Extend / Inpaint / Stem / Lyrics)
+  const handleEditTrack = async (
+    track: Track,
+    payload: {
+      editType: EditType;
+      instruction: string;
+      startTime?: string;
+      endTime?: string;
+      direction?: "extend" | "prepend";
+      outputFormat?: OutputFormat;
+    }
+  ) => {
+    setIsEditing(true);
+    try {
+      const res = await fetch(`/api/tracks/${track.id}/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await readJsonResponse<Track & { error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Edit failed.");
+      const created = data as Track;
+      setTracks((prev) => [created, ...prev]);
+      setActiveTrackId(created.id);
+      setSelectedTrackId(created.id);
+      setIsPlaying(true);
+      void refreshBilling();
+    } finally {
+      setIsEditing(false);
+    }
+  };
+
+  const handleRegenerateCover = async (track: Track) => {
+    try {
+      const res = await fetch(`/api/tracks/${track.id}/cover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ style: track.stylePrompt }),
+      });
+      const data = await readJsonResponse<Track & { error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Cover generation failed.");
+      const updated = data as Track;
+      setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update cover art.");
+    }
+  };
+
+  const patchTrack = async (id: string, body: Partial<Track>) => {
+    setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...body } : t)));
+    try {
+      const res = await fetch(`/api/tracks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error("Update failed");
+      const updated = await readJsonResponse<Track>(res);
+      setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch {
+      // Reload clean state on mismatch
+      fetch("/api/state")
+        .then((r) => readJsonResponse<{ tracks?: Track[] }>(r))
+        .then((d) => {
+          if (Array.isArray(d.tracks)) setTracks(d.tracks);
+        })
+        .catch(() => {});
+    }
+  };
+
+  const handleDeleteTrack = async (track: Track) => {
+    setTracks((prev) => prev.filter((t) => t.id !== track.id));
+    if (activeTrackId === track.id) {
+      setActiveTrackId(null);
+      setIsPlaying(false);
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.removeAttribute("src");
+        delete audioRef.current.dataset.trackId;
+      }
+    }
+    if (selectedTrackId === track.id) setSelectedTrackId(null);
+    try {
+      const res = await fetch(`/api/tracks/${track.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        showToast("Track removed from view.", "err");
+      } else {
+        showToast(`Deleted "${track.title}".`);
+      }
+    } catch {
+      // ignore offline cleanup
+    }
+  };
+
+  const handleDownloadTrack = useCallback((track: Track) => {
+    setTracks((prev) =>
+      prev.map((t) =>
+        t.id === track.id ? { ...t, downloads: (t.downloads || 0) + 1 } : t
+      )
+    );
+  }, []);
+
+  const handleCreateWorkspace = async (name: string) => {
+    try {
+      const res = await fetch("/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await readJsonResponse<Workspace & { error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Could not create workspace.");
+      setWorkspaces((prev) => [...prev, data]);
+      setActiveWorkspaceId(data.id);
+      showToast(`Created workspace "${data.name}".`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not create workspace.", "err");
+    }
+  };
+
+  const handleRenameWorkspace = async (id: string, name: string) => {
+    try {
+      const res = await fetch(`/api/workspaces/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await readJsonResponse<Workspace & { error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Could not rename workspace.");
+      setWorkspaces((prev) => prev.map((w) => (w.id === id ? data : w)));
+      showToast(`Renamed workspace to "${data.name}".`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not rename workspace.", "err");
+    }
+  };
+
+  const handleDeleteWorkspace = async (id: string) => {
+    try {
+      const res = await fetch(`/api/workspaces/${id}`, { method: "DELETE" });
+      const data = await readJsonResponse<{ ok?: boolean; error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Could not delete workspace.");
+      setWorkspaces((prev) => prev.filter((w) => w.id !== id));
+      setTracks((prev) =>
+        prev.map((t) => (t.workspaceId === id ? { ...t, workspaceId: "default" } : t))
+      );
+      if (composer.workspaceId === id) {
+        setComposer((prev) => ({ ...prev, workspaceId: "default" }));
+      }
+      if (activeWorkspaceId === id) {
+        setActiveWorkspaceId("default");
+      }
+      showToast("Workspace deleted.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not delete workspace.", "err");
+    }
+  };
+
+  const handleUseTemplate = (tpl: ExploreTemplate) => {
+    setComposer((prev) => ({
+      ...prev,
+      mode: "custom",
+      title: tpl.title,
+      stylePrompt: tpl.stylePrompt,
+      excludeStyles: tpl.excludeStyles,
+      vocalGender: tpl.vocalGender,
+      instrumental: tpl.instrumental,
+      lyrics: tpl.lyrics,
+    }));
+    setNav("create");
+    setMobileMenuOpen(false);
+    showToast(`Loaded "${tpl.title}" into Custom Composer.`);
+  };
+
+  const handleStartInStudio = (tpl: ExploreTemplate) => {
+    setIsPlaying(false);
+    if (audioRef.current) audioRef.current.pause();
+    setStudioBlueprintToLoad(tpl);
+    setNav("studio");
+    setMobileMenuOpen(false);
+  };
+
+  const handleReusePrompt = (track: Track) => {
+    setComposer((prev) => ({
+      ...prev,
+      mode: "custom",
+      title: "",
+      stylePrompt: track.stylePrompt,
+      excludeStyles: track.excludeStyles,
+      lyrics: track.lyrics,
+      instrumental: track.instrumental,
+      vocalGender: track.vocalGender,
+    }));
+    setNav("create");
+  };
+
+  const productionNavItems: { id: NavTab; label: string; hint: string; icon: typeof Music2 }[] = [
+    { id: "create", label: "Create", hint: "Songs & lyrics", icon: Plus },
+    { id: "studio", label: "Studio", hint: "Workbench & Producer", icon: Sliders },
+  ];
+
+  const catalogNavItems: { id: NavTab; label: string; icon: typeof Music2 }[] = [
+    { id: "explore", label: "Explore", icon: Compass },
+    { id: "library", label: "Library", icon: Library },
+    { id: "workspaces", label: "Workspaces", icon: FolderKanban },
+  ];
+
+  const isVerifiedAdmin = isVerifiedAdminUser(authUser);
+  const canExtendedDuration =
+    (isVerifiedAdmin && billing.isUnlimited) || billing.plan === "pro_weekly";
+
+  const sortedRecentTracks = useMemo(() => {
+    const q = feedSearch.trim().toLowerCase();
+    const list = tracks.filter((t) => {
+      if (feedFilter === "vocal" && t.instrumental) return false;
+      if (feedFilter === "instrumental" && !t.instrumental) return false;
+      if (feedFilter === "pinned" && !t.pinned) return false;
+      if (feedFilter === "frost-synth" && t.model !== "frost-synth") return false;
+      if (feedFilter === "lyria" && t.model === "frost-synth") return false;
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.stylePrompt.toLowerCase().includes(q) ||
+        t.lyrics.toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+  }, [tracks, feedSearch, feedFilter]);
+
+  const activeBannerFromCustom = useMemo(() => {
+    const found = customSettings.find(
+      (c) =>
+        c.key.toLowerCase() === "studio_banner" &&
+        String(c.value || "").trim().length > 0
+    );
+    return found ? String(found.value).trim() : "";
+  }, [customSettings]);
+
+  const toastOverlay = toast ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`fixed bottom-24 right-5 z-[110] max-w-sm px-4 py-2.5 rounded-lg border shadow-xl text-xs font-medium flex items-center gap-2.5 ${
+        toast.type === "err"
+          ? "bg-[#231418] border-rose-500/35 text-rose-100"
+          : "bg-[#111926] border-[#7DD3FC]/35 text-slate-100"
+      }`}
+    >
+      <span className="leading-snug">{toast.text}</span>
+      <button
+        type="button"
+        onClick={() => setToast(null)}
+        aria-label="Dismiss notification"
+        className="text-slate-400 hover:text-white shrink-0"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  ) : null;
+
+  if (entryPhase === "boot") {
+    return (
+      <>
+        <LoadScreen visible label="Starting FrostGospel..." />
+        {toastOverlay}
+      </>
+    );
+  }
+
+  if (entryPhase === "auth" || entryPhase === "intent") {
+    return (
+      <>
+        <WelcomeFlow
+          authUser={authUser}
+          googleBusy={authBusy}
+          step={entryPhase}
+          onGoogleSignIn={handleSignInGoogle}
+          onEmailAuthSuccess={handleEmailAuthSuccess}
+          onContinueAsGuest={() => setEntryPhase("intent")}
+          onLaunchDestination={(tab) => {
+            setNav(tab);
+            setEntryPhase("app");
+          }}
+        />
+        {toastOverlay}
+      </>
+    );
+  }
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0A0D12] text-[#E6ECF5]">
+      {/* Hidden shared HTML5 Audio Element */}
+      <audio ref={audioRef} preload="metadata" className="hidden" />
+
+      {/* Mobile Top Header */}
+      <header className="lg:hidden h-14 shrink-0 border-b border-white/[0.08] bg-[#0D1117] px-4 flex items-center justify-between gap-3 z-30">
+        <button
+          type="button"
+          onClick={() => setNav("create")}
+          className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+        >
+          FrostGospel
+        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {authReady && !authUser && (
+            <button
+              type="button"
+              onClick={() => setShowAuthModal(true)}
+              disabled={authBusy}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-60 text-xs font-medium text-slate-100 whitespace-nowrap"
+            >
+              {authBusy ? (
+                <Loader2 className="w-3.5 h-3.5 text-[#7DD3FC] animate-spin" />
+              ) : (
+                <LogIn className="w-3.5 h-3.5 text-[#7DD3FC]" />
+              )}
+              <span>Sign in</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label="Toggle navigation"
+            className="p-2 rounded-md text-slate-300 hover:bg-white/[0.06]"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Layout Shell */}
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        {/* Left Navigation Sidebar */}
+        <aside
+          className={`${
+            mobileMenuOpen ? "flex fixed inset-0 top-14 z-40" : "hidden"
+          } lg:flex lg:static lg:w-[232px] shrink-0 flex-col bg-[#0B0E14] border-r border-white/[0.08] p-4 gap-5 overflow-y-auto`}
+        >
+          <div className="hidden lg:flex items-center justify-between px-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setNav("create")}
+              className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+            >
+              FrostGospel
+            </button>
+          </div>
+
+          <nav className="flex flex-col gap-5" aria-label="Main navigation">
+            <div className="space-y-1">
+              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Production
+              </p>
+              {productionNavItems.map((item) => {
+                const Icon = item.icon;
+                const active = nav === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setNav(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-colors ${
+                      active
+                        ? "bg-[#151D2A] text-white"
+                        : "text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? "text-[#7DD3FC]" : "text-slate-500"
+                      }`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium leading-tight">{item.label}</span>
+                      <span className="block text-[10px] text-slate-500 truncate mt-0.5">
+                        {item.hint}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1">
+              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Catalog
+              </p>
+              {catalogNavItems.map((item) => {
+                const Icon = item.icon;
+                const active = nav === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setNav(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? "bg-[#151D2A] text-white"
+                        : "text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? "text-[#7DD3FC]" : "text-slate-500"
+                      }`}
+                    />
+                    <span>{item.label}</span>
+                    {item.id === "library" && tracks.length > 0 && (
+                      <span className="ml-auto text-xs font-mono tabular-nums text-slate-500">
+                        {tracks.length}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {workspaces.length > 0 && (
+                <div className="pl-7 pr-2 pt-1 flex flex-col gap-0.5 max-h-28 overflow-y-auto">
+                  {workspaces.map((ws) => {
+                    const count = tracks.filter((t) => t.workspaceId === ws.id).length;
+                    const wsActive = nav === "workspaces" && activeWorkspaceId === ws.id;
+                    return (
+                      <button
+                        key={ws.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveWorkspaceId(ws.id);
+                          setComposer((prev) => ({ ...prev, workspaceId: ws.id }));
+                          setNav("workspaces");
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`flex items-center justify-between px-2 py-1 rounded text-[11px] transition-colors ${
+                          wsActive
+                            ? "bg-white/[0.06] text-white"
+                            : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.04]"
+                        }`}
+                      >
+                        <span className="truncate">{ws.name}</span>
+                        <span className="font-mono tabular-nums text-slate-600">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </nav>
+
+          {/* Account, Google Sign-In, Credits & Admin */}
+          <div className="mt-auto pt-4 border-t border-white/[0.06] space-y-2.5">
+            {authUser ? (
+              <div className="rounded-lg bg-[#101620] border border-white/[0.08] p-2.5 space-y-2">
+                <div className="flex items-center gap-2.5">
+                  {authUser.photoURL ? (
+                    <img
+                      src={authUser.photoURL}
+                      alt={authUser.displayName || "Account"}
+                      referrerPolicy="no-referrer"
+                      className="w-7 h-7 rounded-full object-cover shrink-0 border border-white/[0.12]"
+                    />
+                  ) : (
+                    <span className="w-7 h-7 rounded-full bg-[#7DD3FC]/15 text-[#7DD3FC] text-xs font-semibold flex items-center justify-center shrink-0">
+                      {(authUser.displayName || authUser.email || "U").slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-medium text-white truncate">
+                      {authUser.displayName || authUser.email?.split("@")[0] || "Creator"}
+                    </p>
+                    <p className="text-[10px] text-slate-500 truncate">
+                      {isVerifiedAdmin ? "Verified Admin" : authUser.email}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    title="Sign out"
+                    aria-label="Sign out"
+                    className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] shrink-0 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {!authUser.emailVerified && (
+                  <div className="pt-1.5 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[10px]">
+                    <span className="text-amber-300/90 truncate">Email not verified</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleResendVerification()}
+                      disabled={resendingVerify}
+                      className="text-[#7DD3FC] hover:text-[#BAE6FD] font-medium whitespace-nowrap disabled:opacity-50"
+                    >
+                      {resendingVerify ? "Sending..." : "Resend link"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleSignInGoogle()}
+                  disabled={authBusy}
+                  className="w-full h-9 flex items-center justify-center gap-2.5 px-3 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-60 text-xs font-medium text-[#1F2937] shadow-sm transition-colors whitespace-nowrap"
+                >
+                  {authBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 text-slate-600 animate-spin" />
+                  ) : (
+                    <GoogleLogo className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{authBusy ? "Connecting..." : "Continue with Google"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAuthModal(true);
+                    setMobileMenuOpen(false);
+                  }}
+                  disabled={authBusy}
+                  className="w-full h-8 flex items-center justify-center gap-2 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-60 border border-white/[0.08] text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
+                >
+                  <Mail className="w-3.5 h-3.5 text-[#7DD3FC] shrink-0" />
+                  <span>Sign in with email</span>
+                </button>
+              </div>
+            )}
+
+            <div className="p-3 rounded-lg bg-[#101620] border border-white/[0.08] space-y-2">
+              {isVerifiedAdmin && billing.isUnlimited ? (
+                <>
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-medium text-white flex items-center gap-1.5 min-w-0 truncate">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#7DD3FC] shrink-0" />
+                      <span className="truncate">Admin</span>
+                    </span>
+                    <span className="font-mono text-[#7DD3FC] whitespace-nowrap shrink-0">
+                      Unlimited
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    No credit or daily generation caps
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNav("admin");
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full py-1.5 px-2.5 rounded-md text-[11px] font-medium transition-colors ${
+                      nav === "admin"
+                        ? "bg-[#7DD3FC] text-[#0A0D12]"
+                        : "bg-white/[0.06] hover:bg-[#7DD3FC] hover:text-[#0A0D12] text-slate-200"
+                    }`}
+                  >
+                    Open Admin Panel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-white">
+                      {billing.plan === "pro_weekly" ? "Pro Weekly" : "Free Daily"}
+                    </span>
+                    <span className="font-mono tabular-nums text-[#7DD3FC]">
+                      {billing.creditsRemaining} left
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                    <div
+                      className="h-full bg-[#7DD3FC] transition-all duration-300"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (billing.creditsRemaining /
+                              Math.max(
+                                1,
+                                billing.plan === "pro_weekly"
+                                  ? billing.weeklyLimit
+                                  : billing.dailyFreeLimit
+                              )) *
+                              100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                  {billing.plan === "free" && (
+                    <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                      Resets in {formatShortReset(billing.nextDailyResetAt)}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowBillingModal(true);
+                      setMobileMenuOpen(false);
+                    }}
+                    className="w-full py-1.5 px-2.5 rounded-md bg-white/[0.06] hover:bg-[#7DD3FC] hover:text-[#0A0D12] text-[11px] font-medium text-slate-200 transition-colors"
+                  >
+                    {billing.plan === "pro_weekly"
+                      ? "Manage plan"
+                      : `Upgrade · ₦${billing.priceNgnWeekly.toLocaleString()}/wk`}
+                  </button>
+                </>
+              )}
+            </div>
+
+            {!(isVerifiedAdmin && billing.isUnlimited) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNav("admin");
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-[11px] font-medium transition-colors ${
+                  nav === "admin"
+                    ? "bg-[#151D2A] text-[#7DD3FC]"
+                    : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.04]"
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Admin Console</span>
+              </button>
+            )}
+          </div>
+        </aside>
+
+        {/* Main Viewport */}
+        <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {/* Desktop Context Top Bar (clean orientation across every room) */}
+          <div className="hidden lg:flex h-12 shrink-0 px-6 bg-[#0C1016] border-b border-white/[0.07] items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 min-w-0 text-xs">
+              <span className="font-display font-semibold text-white whitespace-nowrap">
+                {nav === "create"
+                  ? "Create"
+                  : nav === "studio"
+                  ? "Studio"
+                  : nav === "explore"
+                  ? "Explore"
+                  : nav === "library"
+                  ? "Library"
+                  : nav === "workspaces"
+                  ? "Workspaces"
+                  : "Admin"}
+              </span>
+              <span className="text-slate-600" aria-hidden="true">/</span>
+              <span className="text-slate-400 truncate">
+                {nav === "create"
+                  ? "Generate full songs from text, structured lyrics, images, or instrumental stems"
+                  : nav === "studio"
+                  ? "Arrange tracks, record vocals & program drums in Workbench or direct Producer"
+                  : nav === "explore"
+                  ? "Load curated song blueprints into Composer or start a live Studio session"
+                  : nav === "library"
+                  ? "Play, inspect lyrics, remix with AI, download, or send songs to Studio"
+                  : nav === "workspaces"
+                  ? "Organize releases, choir sessions, and stems into project folders"
+                  : "Manage models, pricing, promo codes, custom settings, and tracks"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {nav !== "create" && (
+                <button
+                  type="button"
+                  onClick={() => setNav("create")}
+                  className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap"
+                >
+                  Create Song
+                </button>
+              )}
+              {nav !== "studio" && (
+                <button
+                  type="button"
+                  onClick={() => setNav("studio")}
+                  className="px-2.5 py-1 rounded-md bg-white/[0.07] hover:bg-[#192536] text-xs font-medium text-[#7DD3FC] transition-colors whitespace-nowrap"
+                >
+                  Open Studio
+                </button>
+              )}
+            </div>
+          </div>
+
+          {settings && !settings.allowGenerations && !isVerifiedAdmin && (
+            <div className="shrink-0 px-4 py-2 bg-amber-500/15 border-b border-amber-400/30 text-xs text-amber-200 flex items-center justify-between gap-3">
+              <span className="truncate">
+                {settings.maintenanceMessage?.trim() ||
+                  "New music generation is temporarily paused for maintenance."}
+              </span>
+            </div>
+          )}
+          {!announcementDismissed && (settings?.announcement?.trim() || activeBannerFromCustom) && (
+            <div className="shrink-0 px-4 py-2 bg-[#131C28] border-b border-[#7DD3FC]/25 text-xs text-slate-200 flex items-center justify-between gap-3">
+              <span className="truncate">
+                {settings?.announcement?.trim() || activeBannerFromCustom}
+              </span>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowBillingModal(true)}
+                  className="text-[11px] font-medium text-[#7DD3FC] hover:text-[#BAE6FD] whitespace-nowrap"
+                >
+                  Plans
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnnouncementDismissed(true)}
+                  aria-label="Dismiss announcement"
+                  className="text-slate-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
+          {nav === "create" && (
+            <div className="flex-1 flex flex-col lg:flex-row min-w-0 min-h-0 overflow-y-auto lg:overflow-hidden">
+              {/* Left Composer Rail */}
+              <div className="w-full lg:w-[400px] xl:w-[430px] shrink-0 lg:h-full lg:overflow-hidden">
+                <CreatePanel
+                  composer={composer}
+                  setComposer={setComposer}
+                  workspaces={workspaces}
+                  isGenerating={isGenerating}
+                  canExtendedDuration={canExtendedDuration}
+                  generationLabel={generationLabel}
+                  elapsedSec={elapsedSec}
+                  error={error}
+                  errorCode={errorCode}
+                  onDismissError={() => {
+                    setError(null);
+                    setErrorCode(null);
+                  }}
+                  onSwitchToFreeAndGenerate={handleSwitchToFreeAndGenerate}
+                  onOpenBilling={() => setShowBillingModal(true)}
+                  onGenerateTrack={handleGenerateTrack}
+                  onGenerateFromImage={handleGenerateFromImage}
+                  onGenerateFromReference={handleGenerateFromReference}
+                  onResetComposer={() => {
+                    setComposer(INITIAL_COMPOSER);
+                    showToast("Composer reset to defaults.");
+                  }}
+                />
+              </div>
+
+              {/* Center Generation Feed */}
+              <div className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto p-5 lg:p-6 space-y-4">
+                <div className="space-y-3 border-b border-white/[0.06] pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-baseline gap-3">
+                      <h1 className="text-lg font-display font-semibold text-white">
+                        Session feed
+                      </h1>
+                      <span className="text-xs font-mono tabular-nums text-slate-500">
+                        {sortedRecentTracks.length} {sortedRecentTracks.length === 1 ? "song" : "songs"}
+                      </span>
+                    </div>
+                    {tracks.length > 0 && (
+                      <div className="flex items-center gap-2 w-full sm:w-auto">
+                        {sortedRecentTracks.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handlePlay(sortedRecentTracks[0])}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/[0.06] hover:bg-[#7DD3FC] hover:text-[#0A0D12] text-xs font-medium text-slate-200 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            Play all
+                          </button>
+                        )}
+                        <div className="relative flex-1 sm:w-48">
+                          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="search"
+                            value={feedSearch}
+                            onChange={(e) => setFeedSearch(e.target.value)}
+                            placeholder="Search feed..."
+                            aria-label="Search session feed"
+                            className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[#0E1219] border border-white/[0.08] text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-[#7DD3FC]/50"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {tracks.length > 0 && (
+                    <div className="flex items-center gap-1 overflow-x-auto">
+                      {(
+                        [
+                          { id: "all", label: "All" },
+                          { id: "vocal", label: "Vocal" },
+                          { id: "instrumental", label: "Instrumental" },
+                          { id: "pinned", label: "Pinned" },
+                          { id: "frost-synth", label: "FrostSynth" },
+                          { id: "lyria", label: "Lyria" },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setFeedFilter(tab.id)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                            feedFilter === tab.id
+                              ? "bg-[#192230] text-white"
+                              : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Multi-Step Progress Card */}
+                {isGenerating && (
+                  <div className="p-4 rounded-xl border border-[#7DD3FC]/35 bg-[#111824] space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">
+                          {composer.title.trim() || "Generating your track"}
+                        </p>
+                        <p className="text-xs text-slate-400 truncate mt-0.5">
+                          {composer.model === "frost-synth"
+                            ? "FrostSynth · Free AI Composer"
+                            : composer.model === "lyria-3-clip-preview"
+                            ? "Lyria 3 · 30s Clip"
+                            : "Lyria 4 · Full-length Studio"}
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono tabular-nums text-[#7DD3FC] shrink-0">
+                        {elapsedSec}s
+                      </span>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                      {generationSteps.map((step) => (
+                        <div key={step.id} className="flex items-start gap-2.5 text-xs">
+                          <div className="mt-0.5 shrink-0">
+                            {step.status === "done" ? (
+                              <span className="h-4 w-4 rounded-full bg-[#7DD3FC]/15 text-[#7DD3FC] flex items-center justify-center">
+                                <Check className="w-2.5 h-2.5" />
+                              </span>
+                            ) : step.status === "active" ? (
+                              <Loader2 className="w-4 h-4 text-[#7DD3FC] animate-spin" />
+                            ) : step.status === "error" ? (
+                              <span className="h-4 w-4 rounded-full bg-rose-500/20 text-rose-300 flex items-center justify-center">
+                                <X className="w-2.5 h-2.5" />
+                              </span>
+                            ) : (
+                              <span className="h-4 w-4 rounded-full border border-white/[0.15] block" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p
+                              className={`font-medium ${
+                                step.status === "active"
+                                  ? "text-white"
+                                  : step.status === "done"
+                                  ? "text-slate-300"
+                                  : step.status === "error"
+                                  ? "text-rose-300"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              {step.label}
+                            </p>
+                            {step.detail && (
+                              <p className="text-[11px] text-slate-400 mt-0.5">
+                                {step.detail}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {loadingState ? (
+                  <div className="space-y-2.5">
+                    {[1, 2, 3].map((n) => (
+                      <div
+                        key={n}
+                        className="h-[78px] rounded-lg bg-[#10141C] border border-white/[0.05] studio-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : tracks.length > 0 && sortedRecentTracks.length === 0 && !isGenerating ? (
+                  <div className="p-8 rounded-xl border border-white/[0.06] bg-[#0E1219] text-center space-y-2">
+                    <p className="text-sm font-medium text-slate-200">
+                      {feedSearch.trim()
+                        ? `No songs match "${feedSearch}"`
+                        : "No songs in this filter yet"}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeedSearch("");
+                        setFeedFilter("all");
+                      }}
+                      className="text-xs font-medium text-[#7DD3FC] hover:text-[#BAE6FD]"
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                ) : sortedRecentTracks.length === 0 && !isGenerating ? (
+                  <div className="space-y-6 pt-2">
+                    <div className="rounded-xl border border-white/[0.08] bg-[#10141C] overflow-hidden grid grid-cols-1 sm:grid-cols-12 items-stretch">
+                      <div className="sm:col-span-5 relative min-h-[180px]">
+                        <img
+                          src="/src/assets/images/cover_frost_gospel_1797812988640.jpg"
+                          alt="FrostGospel cathedral light"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full sm:absolute sm:inset-0 object-cover"
+                        />
+                      </div>
+                      <div className="sm:col-span-7 p-6 flex flex-col justify-center gap-3">
+                        <h2 className="text-xl font-display font-semibold text-white [text-wrap:balance]">
+                          {settings?.studioTagline?.trim() || "Ready when you are"}
+                        </h2>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Describe a song in Simple mode, write structured lyrics with metatags in Custom mode, score an uploaded image, or upload an instrumental track to arrange a full band around it.
+                        </p>
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleUseTemplate(EXPLORE_TEMPLATES[0])}
+                            className="px-3 py-1.5 rounded-md bg-white/[0.07] hover:bg-white/[0.12] text-xs font-medium text-white transition-colors"
+                          >
+                            Load Frost Gospel preset
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNav("studio")}
+                            className="px-3 py-1.5 rounded-md bg-[#7DD3FC]/15 hover:bg-[#7DD3FC]/25 text-xs font-medium text-[#BAE6FD] transition-colors"
+                          >
+                            Open Multitrack Studio
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNav("explore")}
+                            className="px-3 py-1.5 rounded-md text-xs font-medium text-[#7DD3FC] hover:text-[#BAE6FD] transition-colors"
+                          >
+                            Browse blueprints
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                        Quick-start templates
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {EXPLORE_TEMPLATES.slice(0, 3).map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => handleUseTemplate(tpl)}
+                            className="text-left p-3.5 rounded-lg bg-[#0E1219] hover:bg-[#141B26] border border-white/[0.07] hover:border-[#7DD3FC]/35 space-y-1 transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-white truncate">{tpl.title}</span>
+                              <span className="text-[10px] font-mono text-[#7DD3FC] shrink-0">{tpl.bpm} BPM</span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">
+                              {tpl.stylePrompt}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-400">
+                      <div className="p-3.5 rounded-lg bg-[#0E1219] border border-white/[0.06] space-y-1">
+                        <p className="font-medium text-slate-200">1. Compose on the left</p>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Describe a vibe, paste lyrics with metatags, or upload a stem. Free Synth works with zero setup.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setNav("studio")}
+                        className="text-left p-3.5 rounded-lg bg-[#0E1219] hover:bg-[#131922] border border-white/[0.06] hover:border-[#7DD3FC]/30 space-y-1 transition-colors"
+                      >
+                        <p className="font-medium text-slate-200">2. Arrange in Studio</p>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Record vocals, program drums, or open Workbench &amp; Producer to mix stems.
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNav("library")}
+                        className="text-left p-3.5 rounded-lg bg-[#0E1219] hover:bg-[#131922] border border-white/[0.06] hover:border-[#7DD3FC]/30 space-y-1 transition-colors"
+                      >
+                        <p className="font-medium text-slate-200">3. Organize &amp; export</p>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Sort songs into workspace folders and download clean WAV or MP3 files.
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {sortedRecentTracks.map((track) => (
+                      <TrackCard
+                        key={track.id}
+                        track={track}
+                        workspaceName={wsMap.get(track.workspaceId)}
+                        isActive={activeTrackId === track.id}
+                        isPlaying={activeTrackId === track.id && isPlaying}
+                        onPlay={handlePlay}
+                        onSelect={(t) => setSelectedTrackId(t.id)}
+                        onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
+                        onTogglePin={(t) => patchTrack(t.id, { pinned: !t.pinned })}
+                        onDelete={handleDeleteTrack}
+                        onDownload={handleDownloadTrack}
+                        onReusePrompt={(t) => {
+                          handleReusePrompt(t);
+                          showToast(`Loaded "${t.title}" into composer.`);
+                        }}
+                        onOpenInStudio={handleOpenInStudio}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Persistent Multitrack Studio (kept mounted so unsaved tracks & recordings never vanish across tabs) */}
+          <div className={nav === "studio" ? "flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col" : "hidden"}>
+            <StudioView
+              isActive={nav === "studio"}
+              workspaceId={composer.workspaceId}
+              libraryTracks={tracks}
+              initialTrackToLoad={studioTrackToLoad}
+              onInitialTrackConsumed={() => setStudioTrackToLoad(null)}
+              initialBlueprint={studioBlueprintToLoad}
+              onInitialBlueprintConsumed={() => setStudioBlueprintToLoad(null)}
+              onTrackSaved={(saved) => setTracks((prev) => [saved, ...prev])}
+              onToast={showToast}
+            />
+          </div>
+
+          {nav === "explore" && (
+            <div className="flex-1 overflow-y-auto">
+              <ExploreView
+                onUseTemplate={handleUseTemplate}
+                onStartInStudio={handleStartInStudio}
+              />
+            </div>
+          )}
+
+          {nav === "library" && (
+            <div className="flex-1 overflow-y-auto">
+              <LibraryView
+                tracks={tracks}
+                workspaces={workspaces}
+                activeTrackId={activeTrackId}
+                isPlaying={isPlaying}
+                onPlay={handlePlay}
+                onSelect={(t) => setSelectedTrackId(t.id)}
+                onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
+                onTogglePin={(t) => patchTrack(t.id, { pinned: !t.pinned })}
+                onDelete={handleDeleteTrack}
+                onDownload={handleDownloadTrack}
+                onReusePrompt={(t) => {
+                  handleReusePrompt(t);
+                  showToast(`Loaded "${t.title}" into composer.`);
+                }}
+                onOpenInStudio={handleOpenInStudio}
+                onGoCreate={() => setNav("create")}
+              />
+            </div>
+          )}
+
+          {nav === "workspaces" && (
+            <div className="flex-1 overflow-y-auto">
+              <WorkspacesView
+                workspaces={workspaces}
+                tracks={tracks}
+                activeWorkspaceId={activeWorkspaceId}
+                activeTrackId={activeTrackId}
+                isPlaying={isPlaying}
+                onSelectWorkspace={(id) => setActiveWorkspaceId(id)}
+                onCreateWorkspace={handleCreateWorkspace}
+                onRenameWorkspace={handleRenameWorkspace}
+                onDeleteWorkspace={handleDeleteWorkspace}
+                onPlay={handlePlay}
+                onSelect={(t) => setSelectedTrackId(t.id)}
+                onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
+                onTogglePin={(t) => patchTrack(t.id, { pinned: !t.pinned })}
+                onDeleteTrack={handleDeleteTrack}
+                onDownload={handleDownloadTrack}
+                onReusePrompt={(t) => {
+                  handleReusePrompt(t);
+                  showToast(`Loaded "${t.title}" into composer.`);
+                }}
+                onOpenInStudio={handleOpenInStudio}
+              />
+            </div>
+          )}
+
+          {nav === "admin" && (
+            <div className="flex-1 overflow-y-auto">
+              <AdminPanel
+                authUser={authUser}
+                authBusy={authBusy}
+                onSignInGoogle={handleSignInGoogle}
+                onOpenEmailSignIn={() => setShowAuthModal(true)}
+                onSignOut={handleSignOut}
+                tracks={tracks}
+                billing={billing}
+                onBillingChange={setBilling}
+                onSettingsChange={(next) => {
+                  setSettings(next);
+                  setComposer((prev) => ({
+                    ...prev,
+                    model: next.defaultModel,
+                    outputFormat: next.defaultFormat,
+                  }));
+                }}
+                onCustomSettingsChange={setCustomSettings}
+                onTracksSync={setTracks}
+                onWorkspacesSync={setWorkspaces}
+                onDeleteTrack={handleDeleteTrack}
+                onDownloadTrack={handleDownloadTrack}
+              />
+            </div>
+          )}
+
+          {/* Right Track Details Inspector (overlay on small viewports, docked on xl) */}
+          {selectedTrack && nav !== "studio" && (
+            <div className="fixed inset-0 top-14 bottom-[76px] z-30 xl:static xl:z-auto flex justify-end bg-black/50 xl:bg-transparent">
+              <div className="w-full max-w-[400px] h-full shadow-2xl xl:shadow-none">
+                <TrackInspector
+                  track={selectedTrack}
+                  isPlaying={activeTrackId === selectedTrack.id && isPlaying}
+                  workspaces={workspaces}
+                  isEditing={isEditing}
+                  onClose={() => setSelectedTrackId(null)}
+                  onPlay={handlePlay}
+                  onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
+                  onMoveWorkspace={(t, wsId) =>
+                    patchTrack(t.id, { workspaceId: wsId })
+                  }
+                  onRename={(t, title) => patchTrack(t.id, { title })}
+                  onReusePrompt={handleReusePrompt}
+                  onOpenInStudio={handleOpenInStudio}
+                  onDelete={handleDeleteTrack}
+                  onDownload={handleDownloadTrack}
+                  onEditTrack={handleEditTrack}
+                  onRegenerateCover={handleRegenerateCover}
+                />
+              </div>
+            </div>
+          )}
+          </div>
+        </main>
+      </div>
+
+      {/* Persistent Bottom Audio Player (hidden in Multitrack Studio) */}
+      {nav !== "studio" && (
+        <WaveformPlayer
+          track={activeTrack}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          onNext={handleNext}
+          onPrev={handlePrev}
+          onEnded={handleTrackEnded}
+          shuffle={shuffle}
+          onToggleShuffle={() => setShuffle((s) => !s)}
+          repeat={repeat}
+          onToggleRepeat={() => setRepeat((r) => !r)}
+          onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
+          onOpenInspector={(t) =>
+            setSelectedTrackId((prev) => (prev === t.id ? null : t.id))
+          }
+          onOpenInStudio={handleOpenInStudio}
+          onDownload={handleDownloadTrack}
+          audioRef={audioRef}
+        />
+      )}
+
+      {/* Non-blocking Toast Feedback */}
+      {toastOverlay}
+
+      {/* Affordable Weekly Plan & Credits Modal */}
+      {showBillingModal && (
+        <BillingModal
+          billing={billing}
+          defaultEmail={authUser?.email || settings?.adminEmail || ""}
+          allowPromoCodes={settings?.allowPromoCodes ?? true}
+          onClose={() => setShowBillingModal(false)}
+          onBillingChange={setBilling}
+          onActivatePro={handleActivatePro}
+          onCancelPro={handleCancelPro}
+          onRedeemCode={handleRedeemCode}
+        />
+      )}
+
+      {/* Standard Google & Email Sign-In Modal */}
+      <AuthModal
+        open={showAuthModal}
+        googleBusy={authBusy}
+        onClose={() => setShowAuthModal(false)}
+        onGoogleSignIn={handleSignInGoogle}
+        onEmailAuthSuccess={handleEmailAuthSuccess}
+      />
+    </div>
+  );
+}

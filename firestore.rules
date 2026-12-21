@@ -1,0 +1,132 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'anyifortune33@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (data.role == 'user' || (data.role == 'admin' && isAdmin()))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudioConfig(data) {
+      return data.keys().hasAll([
+          'dailyFreeCredits', 'weeklyProPriceNgn', 'weeklyProLimit',
+          'defaultModel', 'defaultFormat', 'allowDownloads',
+          'allowGenerations', 'allowPromoCodes', 'announcement',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dailyFreeCredits', 'weeklyProPriceNgn', 'weeklyProLimit',
+          'defaultModel', 'defaultFormat', 'allowDownloads',
+          'allowGenerations', 'allowPromoCodes', 'announcement',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.dailyFreeCredits is int && data.dailyFreeCredits >= 0 && data.dailyFreeCredits <= 500
+        && data.weeklyProPriceNgn is int && data.weeklyProPriceNgn >= 100 && data.weeklyProPriceNgn <= 100000
+        && data.weeklyProLimit is int && data.weeklyProLimit >= 10 && data.weeklyProLimit <= 5000
+        && (data.defaultModel in ['lyria-4', 'lyria-3-clip-preview', 'frost-synth'])
+        && (data.defaultFormat in ['mp3', 'wav'])
+        && data.allowDownloads is bool
+        && data.allowGenerations is bool
+        && data.allowPromoCodes is bool
+        && data.announcement is string && data.announcement.size() <= 220
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    // Isolated private user profiles (PII protected per owner/admin only)
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId) && isValidId(docId) && docId == 'info'
+        && isOwner(userId)
+        && isValidUserInfo(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId) && isValidId(docId) && docId == 'info'
+        && isValidUserInfo(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'role', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+    }
+
+    // Public non-PII studio config (writable only by verified admin)
+    match /studio/{configId} {
+      allow get: if isValidId(configId) && configId == 'config';
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(configId) && configId == 'config'
+        && isValidStudioConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(configId) && configId == 'config'
+        && isValidStudioConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'dailyFreeCredits', 'weeklyProPriceNgn', 'weeklyProLimit',
+          'defaultModel', 'defaultFormat', 'allowDownloads',
+          'allowGenerations', 'allowPromoCodes', 'announcement',
+          'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Startup connection check document (read-only non-PII sentinel)
+    match /test/connection {
+      allow get: if false;
+      allow write: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "FrostGospel",
+  "description": "AI music creation studio for composing full-length songs, custom lyrics with metatags, image-to-music, instrumental arrangements, stem edits, and section extensions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
