@@ -8,6 +8,7 @@ import {
   Loader2,
   Pause,
   Play,
+  Share2,
   RefreshCw,
   Scissors,
   Sliders,
@@ -26,6 +27,7 @@ interface TrackInspectorProps {
   onClose: () => void;
   onPlay: (track: Track) => void;
   onToggleLike: (track: Track) => void;
+  onTogglePublic?: (track: Track) => void;
   onMoveWorkspace: (track: Track, workspaceId: string) => void;
   onRename: (track: Track, title: string) => void;
   onReusePrompt: (track: Track) => void;
@@ -62,6 +64,7 @@ export function TrackInspector({
   onClose,
   onPlay,
   onToggleLike,
+  onTogglePublic,
   onMoveWorkspace,
   onRename,
   onReusePrompt,
@@ -263,6 +266,22 @@ export function TrackInspector({
               >
                 <Heart className={`w-3.5 h-3.5 ${track.liked ? "fill-[#7DD3FC]" : ""}`} />
               </button>
+              {onTogglePublic && (
+                <button
+                  type="button"
+                  onClick={() => onTogglePublic(track)}
+                  aria-label={track.isPublic ? "Make song private" : "Share to Community"}
+                  title={track.isPublic ? "Shared in Community. Click to make private." : "Share to Community"}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs transition-colors ${
+                    track.isPublic
+                      ? "text-[#7DD3FC] bg-[#7DD3FC]/10 border-[#7DD3FC]/30"
+                      : "border-white/[0.08] text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  {track.isPublic ? "Shared" : "Share"}
+                </button>
+              )}
               <button
  type="button"
                 onClick={() => onDownload?.(track)}

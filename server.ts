@@ -5,6 +5,7 @@ import fs from "fs";
 import multer from "multer";
 import path from "path";
 import { GoogleGenAI } from "@google/genai";
+import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
 import {
   renderScoreToWav,
   type MusicalScore,
@@ -120,6 +121,8 @@ interface StoredTrack {
   workspaceId: string;
   liked: boolean;
   pinned: boolean;
+  /** Shown in the community feed. */
+  isPublic?: boolean;
   createdAt: string;
   /** Cloudinary ids, set once the files are stored permanently. */
   audioPublicId?: string;
@@ -1430,6 +1433,30 @@ async function resolveExtendedDurationAccess(req: Request, state: StudioState): 
     return false;
   }
 }
+
+registerSocialRoutes(app);
+
+// Public listening link for community songs. The owner is looked up here, so
+// no account id ever appears in a link.
+app.get("/api/social/audio/:id", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const ownerKey = await publicOwnerOf(id);
+  if (!ownerKey || !(await loadUser(ownerKey))) {
+    res.status(404).send("This song is no longer public.");
+    return;
+  }
+  const ownerCtx: RequestContext = {
+    userKey: ownerKey,
+    uid: null,
+    email: "",
+    emailVerified: false,
+    isGuest: ownerKey.startsWith("g_"),
+    isOwnerAdmin: false,
+  };
+  // Public listening only: downloads stay with the owner.
+  delete req.query.download;
+  requestContext.run(ownerCtx, () => streamTrackAudio(req, res, id));
+});
 
 app.get("/api/state", (_req: Request, res: Response) => {
   const state = readState();
@@ -3037,6 +3064,7 @@ app.delete("/api/tracks/:id", (req: Request, res: Response) => {
   }
   const [removed] = state.tracks.splice(idx, 1);
   writeState(state);
+  void removeFromFeed(removed.id, currentContext().userKey);
   if (removed.audioPublicId) void deleteMedia(removed.audioPublicId, "video");
   if (removed.coverPublicId) void deleteMedia(removed.coverPublicId, "image");
   try {

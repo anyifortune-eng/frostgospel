@@ -1,6 +1,6 @@
 export type CreationMode = "simple" | "custom" | "image" | "reference";
 
-export type NavTab = "create" | "studio" | "explore" | "library" | "workspaces" | "admin";
+export type NavTab = "create" | "studio" | "explore" | "community" | "library" | "workspaces" | "admin";
 
 export type VocalGender = "auto" | "female" | "male" | "choir";
 
@@ -125,6 +125,7 @@ export interface Track {
   workspaceId: string;
   liked: boolean;
   pinned: boolean;
+  isPublic?: boolean;
   createdAt: string;
 }
 

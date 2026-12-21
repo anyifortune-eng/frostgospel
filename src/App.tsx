@@ -14,12 +14,14 @@ import {
   Search,
   ShieldCheck,
   Sliders,
+  Users,
   X,
 } from "lucide-react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminPanel } from "./components/AdminPanel";
 import { AuthModal } from "./components/AuthModal";
+import { CommunityView } from "./components/CommunityView";
 import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { BillingModal } from "./components/BillingModal";
@@ -804,6 +806,31 @@ export default function App() {
     }
   };
 
+  const handleTogglePublic = async (track: Track) => {
+    if (!authUser) {
+      setShowAuthModal(true);
+      return;
+    }
+    const publish = !track.isPublic;
+    try {
+      const res = await fetch("/api/social/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          trackId: track.id,
+          publish,
+          displayName: authUser.displayName || authUser.email?.split("@")[0] || "Creator",
+        }),
+      });
+      const data = await readJsonResponse<{ error?: string }>(res).catch(() => ({ error: "" }));
+      if (!res.ok) throw new Error(data.error || "Could not update sharing.");
+      setTracks((prev) => prev.map((t) => (t.id === track.id ? { ...t, isPublic: publish } : t)));
+      showToast(publish ? `"${track.title}" is now in the Community.` : `"${track.title}" is private again.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not update sharing.", "err");
+    }
+  };
+
   const patchTrack = async (id: string, body: Partial<Track>) => {
     setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...body } : t)));
     try {
@@ -967,6 +994,7 @@ export default function App() {
 
   const catalogNavItems: { id: NavTab; label: string; icon: typeof Music2 }[] = [
     { id: "explore", label: "Explore", icon: Compass },
+    { id: "community", label: "Community", icon: Users },
     { id: "library", label: "Library", icon: Library },
     { id: "workspaces", label: "Workspaces", icon: FolderKanban },
   ];
@@ -1477,6 +1505,8 @@ export default function App() {
                   ? "Studio"
                   : nav === "explore"
                   ? "Explore"
+                  : nav === "community"
+                  ? "Community"
                   : nav === "library"
                   ? "Library"
                   : nav === "workspaces"
@@ -1491,6 +1521,8 @@ export default function App() {
                   ? "Arrange tracks, record vocals & program drums in Workbench or direct Producer"
                   : nav === "explore"
                   ? "Load curated song blueprints into Composer or start a live Studio session"
+                  : nav === "community"
+                  ? "Listen to songs shared by other creators, like, comment, follow and build playlists"
                   : nav === "library"
                   ? "Play, inspect lyrics, remix with AI, download, or send songs to Studio"
                   : nav === "workspaces"
@@ -1892,6 +1924,17 @@ export default function App() {
             </div>
           )}
 
+          {nav === "community" && (
+            <div className="flex-1 overflow-y-auto">
+              <CommunityView
+                signedIn={Boolean(authUser)}
+                defaultName={authUser?.displayName || authUser?.email?.split("@")[0] || "Creator"}
+                onRequireSignIn={() => setShowAuthModal(true)}
+                onToast={showToast}
+              />
+            </div>
+          )}
+
           {nav === "library" && (
             <div className="flex-1 overflow-y-auto">
               <LibraryView
@@ -1982,6 +2025,7 @@ export default function App() {
                   onClose={() => setSelectedTrackId(null)}
                   onPlay={handlePlay}
                   onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
+                  onTogglePublic={handleTogglePublic}
                   onMoveWorkspace={(t, wsId) =>
                     patchTrack(t.id, { workspaceId: wsId })
                   }
