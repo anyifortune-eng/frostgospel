@@ -29,6 +29,8 @@ Owner: Fortune Anyi (GitHub `anyifortune-eng`). Repo: `anyifortune-eng/frostgosp
 
 ## 2. Always do these, in this order, for every change
 
+0. **AI Studio only: first tap the GitHub icon → "Pull changes to Google AI Studio".** Other AIs push to GitHub too. If you push without pulling first, you will overwrite their work. If AGENTS.md or HANDOFF.md are missing in your files, you have an old copy: pull first, do nothing else.
+
 1. Read `AGENTS.md` (this file) and `HANDOFF.md`.
 2. Change as little code as possible. Keep existing names, files and styles.
 3. Run, and fix every error before you say you are done:
@@ -76,7 +78,7 @@ Never paste these values into code or chat.
 Each one: small change, tests, browser check, HANDOFF update, push.
 
 1. ~~Lyric video~~ DONE (2026-12-22). Do not rebuild it. Possible later upgrade: let the user tap to set when each lyric line starts.
-2. **Free sound library** (like BandLab Sounds). Put small CC0 loops/one-shots in `public/sounds/<pack>/` with a `public/sounds/index.json` list (name, bpm, key, file, license: "CC0"). Only use sounds you are sure are CC0, or render new ones with FrostSynth. Add a "Sounds" tab in Studio that previews and adds a sound as a new track.
+2. ~~Free sound library~~ DONE (2026-12-22): Studio > Sounds, 40 sounds generated in code (`src/lib/soundLibrary.ts`). Do not rebuild it. To add a sound: add a `SoundSpec` to `SOUNDS` and a `case` in `playSound`, then run `npm run test:sounds`. Never add downloaded sound files unless the owner confirms they are CC0.
 3. **Voice Cleaner** for recorded vocals: in Studio, a button on vocal tracks that renders the clip through a high-pass filter (80 Hz), a gentle noise gate and a de-esser (peaking filter around 6–8 kHz, −4 dB) with `OfflineAudioContext`, replacing the clip. Add a unit test for the gate math.
 4. **MIDI keyboard**: Web MIDI API (`navigator.requestMIDIAccess`) to play the built-in synth live and record notes into a simple piano roll track. Must still work with no MIDI device (on-screen keys).
 5. **Sample / Mashup**: let the user pick a start/end slice of a Library song and use it as the reference audio for a new generation.

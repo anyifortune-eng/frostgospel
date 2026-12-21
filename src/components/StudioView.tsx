@@ -29,6 +29,8 @@ import {
   Wand2,
 } from "lucide-react";
 import { saveBlob } from "../lib/download";
+import { SoundsBrowser } from "./SoundsBrowser";
+import type { SoundSpec } from "../lib/soundLibrary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readJsonResponse } from "../lib/safeJson";
 import {
@@ -75,7 +77,7 @@ interface StudioViewProps {
 }
 
 type StudioRoom = "workbench" | "producer";
-type DockTab = "mixer" | "fx" | "drums" | "loops";
+type DockTab = "mixer" | "fx" | "drums" | "loops" | "sounds";
 type SnapMode = "off" | "beat" | "bar";
 
 interface ProducerLogEntry {
@@ -711,6 +713,33 @@ export function StudioView({
     } finally {
       setBusyLabel(null);
     }
+  };
+
+  /** Adds a sound from the Sounds tab as a new track at the start of the timeline. */
+  const handleAddSound = (spec: SoundSpec, buf: AudioBuffer) => {
+    const newTrack: StudioTrack = {
+      id: `st_snd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      name: spec.keyed ? `${spec.name} (${musicalKey})` : spec.name,
+      source: "loop",
+      color: spec.color,
+      gain: 0.85,
+      pan: 0,
+      muted: false,
+      solo: false,
+      armed: false,
+      offsetSec: 0,
+      trimStartSec: 0,
+      durationSec: buf.duration,
+      fadeInSec: 0.005,
+      fadeOutSec: 0.05,
+      semitones: 0,
+      peaks: extractPeaks(buf, 160),
+      buffer: buf,
+      fx: { ...DEFAULT_FX },
+    };
+    pushUndo();
+    setTracks((prev) => [...prev, newTrack]);
+    setSelectedId(newTrack.id);
   };
 
   const handleAddStudioLoop = async (
@@ -2525,6 +2554,7 @@ export function StudioView({
                     { id: "fx", label: "FX", icon: Wand2 },
                     { id: "drums", label: "Drums", icon: Drum },
                     { id: "loops", label: "Loops", icon: Music },
+                    { id: "sounds", label: "Sounds", icon: Sparkles },
                   ] as const
                 ).map((t) => {
                   const Icon = t.icon;
@@ -2833,6 +2863,16 @@ export function StudioView({
                     ))}
                   </div>
                 </div>
+              )}
+
+              {dockTab === "sounds" && (
+                <SoundsBrowser
+                  bpm={bpm}
+                  musicalKey={musicalKey}
+                  disabled={Boolean(busyLabel)}
+                  onAdd={handleAddSound}
+                  onToast={onToast}
+                />
               )}
 
               {dockTab === "loops" && (

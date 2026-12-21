@@ -52,18 +52,20 @@ Without `FIREBASE_SERVICE_ACCOUNT` the server stores data in `./data` (git-ignor
 | Mastering strength | 11-level Strength slider in "Master this song" (6 = preset as designed), like BandLab intensity | `npm run test:master` (scaling, clamping), real Chromium render at 1/6/11: valid WAV, peak -1 dB, RMS -9.2/-8.5/-7.9 dB |
 | Creative sliders | Structure slider (free-flowing to clear verse/chorus) on Create; Reference strength slider in Reference mode; slider value 0 no longer ignored (`readPercent`) | Create panel mounted in Chromium: sliders set state (0 and 90); `readPercent` unit checks. **Effect on real Lyria output not run** |
 | Lyric video | "Lyric video" panel in the song inspector: records a 720x1280 (9:16) video with cover, moving waveform, current + next lyric line, progress bar, "Made with FrostGospel"; real-time recording with progress and Cancel; WebM length fixed with `fix-webm-duration` (MIT). Code: `src/lib/lyricVideo.ts`, `src/components/LyricVideoPanel.tsx` | `npm run test:lyricvideo` (lyric cleanup, timing, wrapping); real Chromium: recorded file plays, 720x1280, correct length, frame checked by eye, Cancel works, button saves `<title>_lyric_video.webm` |
+| Sound library | Studio "Sounds" tab: 40 original sounds synthesized on the device (13 drums, 8 percussion incl. talking drum, highlife bell, log drum; 8 keys & bass that follow the Studio key; 5 FX; 6 tempo-synced grooves: Afro percussion, praise break, highlife bell, amapiano log drum, shaker, tambourine). Search, category filter, preview/stop, add to session, download WAV. No files, no licenses: all made from code with fixed seeds. Code: `src/lib/soundLibrary.ts`, `src/components/SoundsBrowser.tsx` | `npm run test:sounds`; real Chromium: all 40 render, non-silent, peak -1 dB, right length, repeatable, loops follow BPM, keyed sounds follow key; tab tested (filter, search, preview/stop, add, download `FrostGospel_<name>_<bpm>BPM.wav`) |
 | Payments off | Checkout/verify/activate routes return 403 until 2027-02-02 00:00 Lagos; auto-open on that date; owner admin exempt; "free for now" Plans screen; once-a-day reminder card (Lagos day) listing the date, days left, Pro benefits; landing page says free until Feb 2 | `npm run test:launch` (exact cutover, env override, reminder rule, route gate), screenshots |
 
 Already in the app before this work (do not rebuild): lyrics with metatags, image-to-music, audio reference, extend/inpaint/stems, AI mix, multitrack Studio (recording, drum machine, loops, per-track EQ/compressor/reverb/delay, master profiles, WAV mixdown), Explore templates, workspaces, credits and promo codes, four Nigerian payment gateways, admin panel.
 
 ## Not verified (needs a real signed-in session and keys)
+- Sounds tab inside the full Studio screen on a real phone (the tab was tested on its own; the Studio sits behind sign-in in the test sandbox). How the generated sounds sound to a musician's ear.
 - Lyric video on a real phone: whether WhatsApp/TikTok accept the WebM file (Chrome on Android may record MP4 instead, which the code prefers when available). Lyrics are spread evenly over the song (no word timing), so lines can drift from the singing.
 - Sign-in flow (Firebase) and every signed-in screen end to end. Server logic was tested with simulated users; screens were tested mounted on their own.
 - Lyria song generation (needs sign-in and `GEMINI_API_KEY`). **FrostSynth (free engine) was verified end to end**: a visitor with no account posted to `/api/tracks/generate-stream` and got a real 20 s stereo WAV, saved and played back (`/api/tracks/:id/audio`). The non-streaming `/api/tracks/generate` and other member routes require sign-in.
 - "Make a cover" against real Lyria. Cloudinary upload. Real payments after Feb 2 (Paystack/Flutterwave/Monnify/OPay keys).
 
 ## Next (in order, recommended)
-1. **Sound library**: free CC0 loops and one-shots (Studio can already render built-in loops; add a browsable pack, "claim" system optional). Matches BandLab Sounds.
+1. ~~Sound library~~ DONE 2026-12-22 (Studio > Sounds, 40 generated sounds). Later: more sounds, favourites.
 2. **Remaster**: re-run an old song through Lyria with a "how different" slider (Suno Remaster).
 3. **Trending/featured row** and challenge winners history in Community (the daily challenge itself is done).
 4. **Distribution helper**: export package (WAV, cover 3000x3000, metadata) for Spotify/Apple distributors (BandLab distribution without paying a distributor API).
@@ -88,13 +90,14 @@ Suno: v6 models (Sep 2026) with natural-language song editing and combining part
 BandLab: 250K+ royalty-free Sounds with weekly claims; Sampler and Looper; SongStarter (AI ideas) and Palette (AI loop matching); 4-stem Splitter free; Voice Cleaner, AutoMix, Audio-to-MIDI, AI voice changer (17 voices); Retune note-level vocal tuning (Aug 2026) and AutoPitch; Mastering with 11-level intensity and extra presets (Sep 2026); global Distribution; social feed.
 
 ### Gaps that can be built free (recommended order)
-(Done 2026-12-22: mastering strength slider; Structure and Reference strength sliders; lyric video.)
-4. Free sound library: CC0 loops and one-shots, plus FrostSynth-rendered packs = BandLab Sounds.
+(Done 2026-12-22: mastering strength slider; Structure and Reference strength sliders; lyric video; sound library.)
 5. Voice Cleaner (noise gate + filters in Web Audio) and simple pitch correction (AutoPitch-style, key snapping).
 6. MIDI: Web MIDI keyboard input, piano roll, built-in synth = Studio 2.0 / BandLab instruments.
 7. Sample + Mashup: pick a slice of a song or upload, feed it as an audio reference.
 Not possible on free tools: Custom Models (training), true voice cloning, paid distribution APIs.
 
 ## Parity checklist vs the two apps
+AI Studio sync: AI Studio keeps its own copy. Before working in AI Studio, tap GitHub icon > "Pull changes to Google AI Studio". Never push from an AI Studio copy that has not pulled first, or it overwrites newer work on GitHub.
+
 Suno: create from prompt/lyrics Y, extend Y, stems Y, covers Y (new), personas Y (style-based, not voice cloning), remaster NO, sounds NO, voices (own-voice singing) NO, workspaces Y, shared workspaces NO, mobile app Y (PWA), daily challenge Y (new), custom models NO.
 BandLab: multitrack studio Y, instruments partial, drum machine Y, effects Y, mastering Y (new), splitter Y (AI stems), sound library NO, social feed Y (new), follow/comment/playlists Y (new), collaboration NO, distribution NO, mobile Y (PWA).
