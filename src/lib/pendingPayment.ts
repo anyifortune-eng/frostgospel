@@ -1,7 +1,7 @@
 const KEY = "frostgospel_pending_payment";
 
 export interface PendingPayment {
-  provider: "flutterwave" | "monnify";
+  provider: "flutterwave" | "monnify" | "opay";
   reference: string;
 }
 
@@ -18,7 +18,7 @@ export function readPendingPayment(): PendingPayment | null {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const p = JSON.parse(raw) as PendingPayment;
-    return (p.provider === "flutterwave" || p.provider === "monnify") && typeof p.reference === "string" ? p : null;
+    return (p.provider === "flutterwave" || p.provider === "monnify" || p.provider === "opay") && typeof p.reference === "string" ? p : null;
   } catch {
     return null;
   }

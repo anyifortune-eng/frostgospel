@@ -38,7 +38,10 @@ import {
   flutterwaveWebhookIsGenuine,
   isFlutterwaveConfigured,
   isMonnifyConfigured,
+  isOpayConfigured,
   isSafeCheckoutUrl,
+  opayCheckout,
+  opayVerify,
   makeReference,
   monnifyCheckout,
   monnifyVerify,
@@ -315,8 +318,9 @@ function isPaystackConfigured(): boolean {
   return Boolean(process.env.PAYSTACK_SECRET_KEY && process.env.PAYSTACK_SECRET_KEY.trim().length > 0);
 }
 
-function enabledPaymentProviders(): Array<"paystack" | "flutterwave" | "monnify"> {
-  const list: Array<"paystack" | "flutterwave" | "monnify"> = [];
+function enabledPaymentProviders(): Array<"paystack" | "flutterwave" | "monnify" | "opay"> {
+  const list: Array<"paystack" | "flutterwave" | "monnify" | "opay"> = [];
+  if (isOpayConfigured()) list.push("opay");
   if (isPaystackConfigured()) list.push("paystack");
   if (isFlutterwaveConfigured()) list.push("flutterwave");
   if (isMonnifyConfigured()) list.push("monnify");
@@ -2344,6 +2348,7 @@ function publicOrigin(req: Request): string {
 function parseProvider(v: unknown): Provider | null {
   if (v === "flutterwave" && isFlutterwaveConfigured()) return "flutterwave";
   if (v === "monnify" && isMonnifyConfigured()) return "monnify";
+  if (v === "opay" && isOpayConfigured()) return "opay";
   return null;
 }
 
@@ -2366,7 +2371,11 @@ app.post("/api/billing/checkout", async (req: Request, res: Response) => {
   try {
     const params = { reference, amountNgn, email, name: "", redirectUrl };
     const checkoutUrl =
-      provider === "flutterwave" ? await flutterwaveCheckout(params) : await monnifyCheckout(params);
+      provider === "flutterwave"
+        ? await flutterwaveCheckout(params)
+        : provider === "opay"
+        ? await opayCheckout({ ...params, callbackUrl: `${publicOrigin(req)}/api/billing/opay/webhook` })
+        : await monnifyCheckout(params);
     if (!isSafeCheckoutUrl(provider, checkoutUrl)) {
       res.status(502).json({ error: "The payment provider returned an unexpected checkout link." });
       return;
@@ -2411,6 +2420,8 @@ app.post("/api/billing/confirm", async (req: Request, res: Response) => {
     const result =
       provider === "flutterwave"
         ? await flutterwaveVerify(reference, expected)
+        : provider === "opay"
+        ? await opayVerify(reference, expected)
         : await monnifyVerify(reference, expected);
     if (!result.ok) {
       res.status(402).json({ error: result.message });
@@ -2447,6 +2458,8 @@ async function handleProviderWebhook(provider: Provider, reference: string) {
     const result =
       provider === "flutterwave"
         ? await flutterwaveVerify(reference, expected)
+        : provider === "opay"
+        ? await opayVerify(reference, expected)
         : await monnifyVerify(reference, expected);
     if (result.ok) applyVerifiedPayment(userKey, reference);
   });
@@ -2474,6 +2487,15 @@ app.post("/api/billing/monnify/webhook", (req: Request & { rawBody?: Buffer }, r
   if (req.body?.eventType === "SUCCESSFUL_TRANSACTION" && reference) {
     void handleProviderWebhook("monnify", reference).catch(() => {});
   }
+});
+
+// OPay calls this when a payment finishes. We never trust the message itself:
+// the server asks OPay for the real status before adding credits.
+app.post("/api/billing/opay/webhook", (req: Request, res: Response) => {
+  const payload = (req.body?.payload || req.body || {}) as { reference?: unknown };
+  const reference = typeof payload.reference === "string" ? payload.reference : "";
+  res.sendStatus(200);
+  if (reference && isOpayConfigured()) void handleProviderWebhook("opay", reference).catch(() => {});
 });
 
 app.post("/api/billing/cancel", (_req: Request, res: Response) => {

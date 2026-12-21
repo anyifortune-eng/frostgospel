@@ -243,7 +243,7 @@ export default function App() {
     const fromUrl = params.get("pay");
     const pending = readPendingPayment();
     const provider =
-      fromUrl === "flutterwave" || fromUrl === "monnify" ? fromUrl : pending?.provider || null;
+      fromUrl === "flutterwave" || fromUrl === "monnify" || fromUrl === "opay" ? fromUrl : pending?.provider || null;
     const reference = params.get("ref") || pending?.reference || "";
     if (!provider || !reference) return;
     paymentCheckedRef.current = true;

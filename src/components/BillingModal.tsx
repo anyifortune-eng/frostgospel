@@ -83,7 +83,7 @@ export function BillingModal({
   const [payerEmail, setPayerEmail] = useState(defaultEmail);
   const [pendingTx, setPendingTx] = useState<{ reference: string; authorizationUrl: string } | null>(null);
   const [pendingOther, setPendingOther] = useState<{
-    provider: "flutterwave" | "monnify";
+    provider: "flutterwave" | "monnify" | "opay";
     reference: string;
     checkoutUrl: string;
   } | null>(null);
@@ -194,7 +194,7 @@ export function BillingModal({
     }
   };
 
-  const confirmOtherPayment = async (provider: "flutterwave" | "monnify", reference: string) => {
+  const confirmOtherPayment = async (provider: "flutterwave" | "monnify" | "opay", reference: string) => {
     setBusy(true);
     setFeedback(null);
     try {
@@ -219,7 +219,7 @@ export function BillingModal({
     }
   };
 
-  const handleOtherCheckout = async (provider: "flutterwave" | "monnify") => {
+  const handleOtherCheckout = async (provider: "flutterwave" | "monnify" | "opay") => {
     const cleanEmail = payerEmail.trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setFeedback({ type: "err", text: "Enter a valid email address for your payment receipt." });
@@ -494,6 +494,17 @@ export function BillingModal({
                     )}
                     Pay {formattedPrice} with Paystack
                   </button>
+                  )}
+                  {providers.includes("opay") && (
+                    <button
+                      type="button"
+                      onClick={() => handleOtherCheckout("opay")}
+                      disabled={busy}
+                      className="w-full py-2.5 px-4 rounded-md bg-[#1DCF9F] hover:bg-[#4BE0B6] text-[#0A0D12] text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CreditCard className="w-3.5 h-3.5" />}
+                      Pay {formattedPrice} with OPay (wallet, bank transfer, USSD)
+                    </button>
                   )}
                   {providers.includes("flutterwave") && (
                     <button

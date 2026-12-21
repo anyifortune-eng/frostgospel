@@ -73,9 +73,9 @@ export interface BillingStatus {
   totalGenerated: number;
   demoMode: boolean;
   paystackEnabled: boolean;
-  paymentProvider: "paystack" | "flutterwave" | "monnify" | "demo";
+  paymentProvider: "paystack" | "flutterwave" | "monnify" | "opay" | "demo";
   /** Payment options that are switched on (keys added on the server). */
-  providers?: Array<"paystack" | "flutterwave" | "monnify">;
+  providers?: Array<"paystack" | "flutterwave" | "monnify" | "opay">;
 }
 
 export interface AdminStats {

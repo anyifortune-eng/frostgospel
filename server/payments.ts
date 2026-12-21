@@ -12,10 +12,16 @@
  */
 import crypto from "crypto";
 
-export type Provider = "flutterwave" | "monnify";
+export type Provider = "flutterwave" | "monnify" | "opay";
 
 export function isFlutterwaveConfigured(): boolean {
   return Boolean(process.env.FLUTTERWAVE_SECRET_KEY?.trim());
+}
+
+export function isOpayConfigured(): boolean {
+  return Boolean(
+    process.env.OPAY_MERCHANT_ID?.trim() && process.env.OPAY_PUBLIC_KEY?.trim() && process.env.OPAY_SECRET_KEY?.trim()
+  );
 }
 
 export function isMonnifyConfigured(): boolean {
@@ -247,12 +253,99 @@ export function monnifyWebhookIsGenuine(rawBody: Buffer | undefined, header: unk
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// ---------------------------------------------------------------------------
+// OPay Checkout (hosted cashier: OPay wallet, bank transfer, USSD, card)
+// ---------------------------------------------------------------------------
+function opayBase(): string {
+  const custom = process.env.OPAY_BASE_URL?.trim();
+  if (custom) return custom.replace(/\/+$/, "");
+  return process.env.OPAY_SANDBOX === "true" ? "https://testapi.opaycheckout.com" : "https://liveapi.opaycheckout.com";
+}
+
+export async function opayCheckout(p: {
+  reference: string;
+  amountNgn: number;
+  email: string;
+  name: string;
+  redirectUrl: string;
+  callbackUrl: string;
+}): Promise<string> {
+  const res = await fetch(`${opayBase()}/api/v1/international/cashier/create`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.OPAY_PUBLIC_KEY?.trim()}`,
+      MerchantId: process.env.OPAY_MERCHANT_ID?.trim() || "",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      country: "NG",
+      reference: p.reference,
+      amount: { total: Math.round(p.amountNgn * 100), currency: "NGN" },
+      returnUrl: p.redirectUrl,
+      cancelUrl: p.redirectUrl,
+      callbackUrl: p.callbackUrl,
+      expireAt: 30,
+      userInfo: { userEmail: p.email, userName: p.name || p.email.split("@")[0] },
+      product: { name: "FrostGospel Pro Weekly Pass", description: "7 days of Pro song credits" },
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    code?: string;
+    message?: string;
+    data?: { cashierUrl?: string };
+  };
+  if (!res.ok || body.code !== "00000" || !body.data?.cashierUrl) {
+    throw new Error(body.message || "Could not start OPay checkout.");
+  }
+  return body.data.cashierUrl;
+}
+
+export async function opayVerify(reference: string, expectedNgn: number): Promise<VerifiedPayment> {
+  const payload = JSON.stringify({ country: "NG", reference });
+  const signature = crypto
+    .createHmac("sha512", process.env.OPAY_SECRET_KEY?.trim() || "")
+    .update(payload)
+    .digest("hex");
+  const res = await fetch(`${opayBase()}/api/v1/international/cashier/status`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${signature}`,
+      MerchantId: process.env.OPAY_MERCHANT_ID?.trim() || "",
+      "Content-Type": "application/json",
+    },
+    body: payload,
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    code?: string;
+    message?: string;
+    data?: { reference?: string; status?: string; amount?: { total?: number; currency?: string } };
+  };
+  const tx = body.data;
+  if (!res.ok || body.code !== "00000" || !tx) {
+    return { ok: false, reference, amountNgn: 0, message: body.message || "Payment not found yet." };
+  }
+  if (tx.reference && tx.reference !== reference) {
+    return { ok: false, reference, amountNgn: 0, message: "Payment reference did not match." };
+  }
+  if (tx.status !== "SUCCESS") {
+    return { ok: false, reference, amountNgn: 0, message: `Payment is not completed yet (${(tx.status || "pending").toLowerCase()}).` };
+  }
+  const amountNgn = (Number(tx.amount?.total) || 0) / 100;
+  if ((tx.amount?.currency || "NGN") !== "NGN" || amountNgn < expectedNgn) {
+    return { ok: false, reference, amountNgn, message: "The amount paid does not match the Pro Weekly Pass." };
+  }
+  return { ok: true, reference, amountNgn, message: "Payment verified." };
+}
+
 export function isSafeCheckoutUrl(provider: Provider, url: string): boolean {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:") return false;
     const host = u.hostname;
     if (provider === "flutterwave") return host === "flutterwave.com" || host.endsWith(".flutterwave.com");
+    if (provider === "opay") return host.endsWith(".opaycheckout.com") || host.endsWith(".opayweb.com") || host === "opaycheckout.com";
     return host === "monnify.com" || host.endsWith(".monnify.com");
   } catch {
     return false;
