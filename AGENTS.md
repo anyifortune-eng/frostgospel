@@ -75,7 +75,7 @@ Never paste these values into code or chat.
 
 Each one: small change, tests, browser check, HANDOFF update, push.
 
-1. **Lyric video / visualizer export** (like Suno Visuals). Browser only: draw the cover image, a moving waveform and the current lyric line on a `<canvas>`; capture it with `canvas.captureStream()` + the song's audio via `AudioContext.createMediaStreamDestination()`; record with `MediaRecorder` (`video/webm`). Add a "Make lyric video" button in the song inspector. Save with `saveBlob()`. No server changes. Limit to 10 minutes.
+1. ~~Lyric video~~ DONE (2026-12-22). Do not rebuild it. Possible later upgrade: let the user tap to set when each lyric line starts.
 2. **Free sound library** (like BandLab Sounds). Put small CC0 loops/one-shots in `public/sounds/<pack>/` with a `public/sounds/index.json` list (name, bpm, key, file, license: "CC0"). Only use sounds you are sure are CC0, or render new ones with FrostSynth. Add a "Sounds" tab in Studio that previews and adds a sound as a new track.
 3. **Voice Cleaner** for recorded vocals: in Studio, a button on vocal tracks that renders the clip through a high-pass filter (80 Hz), a gentle noise gate and a de-esser (peaking filter around 6–8 kHz, −4 dB) with `OfflineAudioContext`, replacing the clip. Add a unit test for the gate math.
 4. **MIDI keyboard**: Web MIDI API (`navigator.requestMIDIAccess`) to play the built-in synth live and record notes into a simple piano roll track. Must still work with no MIDI device (on-screen keys).

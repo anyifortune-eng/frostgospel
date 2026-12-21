@@ -51,11 +51,13 @@ Without `FIREBASE_SERVICE_ACCOUNT` the server stores data in `./data` (git-ignor
 | Daily Song Challenge | One theme a day (31 rotating, same for everyone, Lagos day). Community card with "Make a song for it" (loads the composer) and "Enter with a song"; Challenge tab ranks today's entries by likes. Code: `server/challenge.ts`, `/api/social/challenge`, `publish` with `challenge:true` | `npm run test:social` (rotation, entry, board ranking), browser screenshot |
 | Mastering strength | 11-level Strength slider in "Master this song" (6 = preset as designed), like BandLab intensity | `npm run test:master` (scaling, clamping), real Chromium render at 1/6/11: valid WAV, peak -1 dB, RMS -9.2/-8.5/-7.9 dB |
 | Creative sliders | Structure slider (free-flowing to clear verse/chorus) on Create; Reference strength slider in Reference mode; slider value 0 no longer ignored (`readPercent`) | Create panel mounted in Chromium: sliders set state (0 and 90); `readPercent` unit checks. **Effect on real Lyria output not run** |
+| Lyric video | "Lyric video" panel in the song inspector: records a 720x1280 (9:16) video with cover, moving waveform, current + next lyric line, progress bar, "Made with FrostGospel"; real-time recording with progress and Cancel; WebM length fixed with `fix-webm-duration` (MIT). Code: `src/lib/lyricVideo.ts`, `src/components/LyricVideoPanel.tsx` | `npm run test:lyricvideo` (lyric cleanup, timing, wrapping); real Chromium: recorded file plays, 720x1280, correct length, frame checked by eye, Cancel works, button saves `<title>_lyric_video.webm` |
 | Payments off | Checkout/verify/activate routes return 403 until 2027-02-02 00:00 Lagos; auto-open on that date; owner admin exempt; "free for now" Plans screen; once-a-day reminder card (Lagos day) listing the date, days left, Pro benefits; landing page says free until Feb 2 | `npm run test:launch` (exact cutover, env override, reminder rule, route gate), screenshots |
 
 Already in the app before this work (do not rebuild): lyrics with metatags, image-to-music, audio reference, extend/inpaint/stems, AI mix, multitrack Studio (recording, drum machine, loops, per-track EQ/compressor/reverb/delay, master profiles, WAV mixdown), Explore templates, workspaces, credits and promo codes, four Nigerian payment gateways, admin panel.
 
 ## Not verified (needs a real signed-in session and keys)
+- Lyric video on a real phone: whether WhatsApp/TikTok accept the WebM file (Chrome on Android may record MP4 instead, which the code prefers when available). Lyrics are spread evenly over the song (no word timing), so lines can drift from the singing.
 - Sign-in flow (Firebase) and every signed-in screen end to end. Server logic was tested with simulated users; screens were tested mounted on their own.
 - Lyria song generation (needs sign-in and `GEMINI_API_KEY`). **FrostSynth (free engine) was verified end to end**: a visitor with no account posted to `/api/tracks/generate-stream` and got a real 20 s stereo WAV, saved and played back (`/api/tracks/:id/audio`). The non-streaming `/api/tracks/generate` and other member routes require sign-in.
 - "Make a cover" against real Lyria. Cloudinary upload. Real payments after Feb 2 (Paystack/Flutterwave/Monnify/OPay keys).
@@ -86,8 +88,7 @@ Suno: v6 models (Sep 2026) with natural-language song editing and combining part
 BandLab: 250K+ royalty-free Sounds with weekly claims; Sampler and Looper; SongStarter (AI ideas) and Palette (AI loop matching); 4-stem Splitter free; Voice Cleaner, AutoMix, Audio-to-MIDI, AI voice changer (17 voices); Retune note-level vocal tuning (Aug 2026) and AutoPitch; Mastering with 11-level intensity and extra presets (Sep 2026); global Distribution; social feed.
 
 ### Gaps that can be built free (recommended order)
-(Done 2026-12-22: mastering strength slider; Structure and Reference strength sliders.)
-3. Lyric video / visualizer export (canvas + MediaRecorder in the browser, no server cost) = Suno Visuals.
+(Done 2026-12-22: mastering strength slider; Structure and Reference strength sliders; lyric video.)
 4. Free sound library: CC0 loops and one-shots, plus FrostSynth-rendered packs = BandLab Sounds.
 5. Voice Cleaner (noise gate + filters in Web Audio) and simple pitch correction (AutoPitch-style, key snapping).
 6. MIDI: Web MIDI keyboard input, piano roll, built-in synth = Studio 2.0 / BandLab instruments.

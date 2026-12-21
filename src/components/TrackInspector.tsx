@@ -1,5 +1,6 @@
 import { saveBlob } from "../lib/download";
 import { MasterPanel } from "./MasterPanel";
+import { LyricVideoPanel } from "./LyricVideoPanel";
 import {
   AudioLines,
   Copy,
@@ -424,6 +425,7 @@ export function TrackInspector({
         ) : (
           <div className="space-y-4">
             <MasterPanel track={track} onSaved={onMasteredSaved} onToast={onToast} />
+            <LyricVideoPanel track={track} onToast={onToast} />
             {!track.canEdit ? (
               <div className="p-4 rounded-lg bg-[#141A24] border border-white/[0.08] space-y-3">
                 <p className="text-xs text-slate-300 leading-relaxed">
