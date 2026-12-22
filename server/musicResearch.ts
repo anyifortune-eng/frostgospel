@@ -505,23 +505,37 @@ export async function synthesizeVocalSections(params: {
           .filter(Boolean)
           .join(" — ");
 
-        const interaction = await params.audioAi.interactions.create({
-          model: "gemini-3.8-flash-tts",
+        const requestPayload = {
           input: [
             {
-              type: "text",
+              type: "text" as const,
               text: sec.text,
-              annotations: [{ type: "speech_metadata", style: direction }],
+              annotations: [{ type: "speech_metadata" as const, style: direction }],
             },
           ],
-          response_format: { type: "audio" },
+          response_format: { type: "audio" as const },
           generation_config: {
             speech_config: [{ language: "en-US", voice }],
           },
           store: false,
-        });
+        };
 
-        const data = interaction.output_audio?.data;
+        let data: string | undefined;
+        for (const ttsModel of ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"] as const) {
+          try {
+            const interaction = await params.audioAi.interactions.create({
+              model: ttsModel,
+              ...requestPayload,
+            });
+            data = interaction.output_audio?.data;
+            if (data) break;
+          } catch (ttsErr) {
+            console.warn(
+              `Vocal synthesis (${ttsModel}) failed:`,
+              ttsErr instanceof Error ? ttsErr.message : ttsErr
+            );
+          }
+        }
         if (!data) return null;
         return {
           sectionIndex: idx,

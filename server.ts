@@ -2955,7 +2955,7 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
           `${score.style} instrumental · ${score.key} · ${score.bpm} BPM`,
         excludeStyles,
         lyrics: formattedLyrics,
-        instrumental: true, // FrostSynth produces rich instrumental synth backing tracks + lyric sheets
+        instrumental: Boolean(instrumental),
         vocalGender,
         model: "frost-synth",
         mimeType: "audio/wav",
