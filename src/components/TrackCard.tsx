@@ -1,5 +1,6 @@
 import {
   AudioLines,
+  Check,
   Download,
   Heart,
   Pause,
@@ -26,6 +27,9 @@ interface TrackCardProps {
   onDownload?: (track: Track) => void;
   onReusePrompt?: (track: Track) => void;
   onOpenInStudio?: (track: Track) => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (track: Track) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -54,6 +58,9 @@ export function TrackCard({
   onDownload,
   onReusePrompt,
   onOpenInStudio,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: TrackCardProps) {
   const [armedDelete, setArmedDelete] = useState(false);
 
@@ -76,11 +83,28 @@ export function TrackCard({
   return (
     <article
       className={`group flex items-center gap-4 p-3 rounded-lg border transition-colors ${
-        isActive
+        selected
+          ? "bg-[#152030] border-[#7DD3FC]/55"
+          : isActive
           ? "bg-[#151B26] border-[#7DD3FC]/40"
           : "bg-[#10141C] border-white/[0.06] hover:bg-[#141923] hover:border-white/[0.12]"
       }`}
     >
+      {selectable && onToggleSelect && (
+        <button
+          type="button"
+          onClick={() => onToggleSelect(track)}
+          aria-label={selected ? `Deselect ${track.title}` : `Select ${track.title}`}
+          aria-pressed={selected}
+          className={`h-5 w-5 rounded border flex items-center justify-center shrink-0 transition-colors ${
+            selected
+              ? "bg-[#7DD3FC] border-[#7DD3FC] text-[#0A0D12]"
+              : "bg-[#090C11] border-white/[0.2] text-transparent hover:border-[#7DD3FC]/60"
+          }`}
+        >
+          <Check className="w-3.5 h-3.5" />
+        </button>
+      )}
       {/* Artwork + Play Overlay */}
       <button
         onClick={() => onPlay(track)}

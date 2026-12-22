@@ -1,4 +1,4 @@
-import { Music2, Play, Search } from "lucide-react";
+import { CheckSquare, Music2, Play, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Track, Workspace } from "../types";
 import { TrackCard } from "./TrackCard";
@@ -9,10 +9,13 @@ interface LibraryViewProps {
   activeTrackId: string | null;
   isPlaying: boolean;
   onPlay: (track: Track) => void;
+  onPlayAll?: (tracks: Track[]) => void;
   onSelect: (track: Track) => void;
   onToggleLike: (track: Track) => void;
   onTogglePin: (track: Track) => void;
   onDelete: (track: Track) => void;
+  onBatchMoveWorkspace?: (ids: string[], workspaceId: string) => Promise<void> | void;
+  onBatchDelete?: (ids: string[]) => Promise<void> | void;
   onDownload?: (track: Track) => void;
   onReusePrompt?: (track: Track) => void;
   onOpenInStudio?: (track: Track) => void;
@@ -27,10 +30,13 @@ export function LibraryView({
   activeTrackId,
   isPlaying,
   onPlay,
+  onPlayAll,
   onSelect,
   onToggleLike,
   onTogglePin,
   onDelete,
+  onBatchMoveWorkspace,
+  onBatchDelete,
   onDownload,
   onReusePrompt,
   onOpenInStudio,
@@ -41,6 +47,9 @@ export function LibraryView({
   const [workspaceFilter, setWorkspaceFilter] = useState<string>("all");
   const [engineFilter, setEngineFilter] = useState<"all" | "frost-synth" | "lyria">("all");
   const [sortBy, setSortBy] = useState<"newest" | "title" | "size" | "downloads">("newest");
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [armedBatchDelete, setArmedBatchDelete] = useState(false);
 
   const likedCount = useMemo(() => tracks.filter((t) => t.liked).length, [tracks]);
   const totalDownloads = useMemo(
@@ -106,11 +115,29 @@ export function LibraryView({
           {filtered.length > 0 && (
             <button
               type="button"
-              onClick={() => onPlay(filtered[0])}
+              onClick={() => (onPlayAll ? onPlayAll(filtered) : onPlay(filtered[0]))}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               Play all
+            </button>
+          )}
+          {tracks.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectMode((v) => !v);
+                setSelectedIds([]);
+                setArmedBatchDelete(false);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                selectMode
+                  ? "bg-[#192230] border-[#7DD3FC]/45 text-white"
+                  : "bg-[#0E1219] border-white/[0.08] text-slate-300 hover:text-white"
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              {selectMode ? "Done" : "Select"}
             </button>
           )}
           <div className="relative">
@@ -184,6 +211,89 @@ export function LibraryView({
         ))}
       </div>
 
+      {/* Batch Action Bar */}
+      {selectMode && (
+        <div className="p-3 rounded-lg bg-[#121926] border border-[#7DD3FC]/30 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs">
+            <span className="font-mono tabular-nums text-[#7DD3FC] font-medium">
+              {selectedIds.length} selected
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds((prev) =>
+                  prev.length === filtered.length ? [] : filtered.map((t) => t.id)
+                )
+              }
+              className="text-slate-300 hover:text-white underline-offset-2 hover:underline"
+            >
+              {selectedIds.length === filtered.length ? "Clear all" : `Select all (${filtered.length})`}
+            </button>
+          </div>
+          {selectedIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {workspaces.length > 0 && onBatchMoveWorkspace && (
+                <select
+                  defaultValue=""
+                  onChange={async (e) => {
+                    const wsId = e.target.value;
+                    if (!wsId) return;
+                    await onBatchMoveWorkspace(selectedIds, wsId);
+                    e.target.value = "";
+                    setSelectedIds([]);
+                  }}
+                  aria-label="Move selected tracks to folder"
+                  className="rounded-md bg-[#090C11] border border-white/[0.1] px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#7DD3FC]/50 focus:outline-none"
+                >
+                  <option value="" disabled>
+                    Move to folder...
+                  </option>
+                  {workspaces.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {onBatchDelete &&
+                (armedBatchDelete ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onBatchDelete(selectedIds);
+                        setSelectedIds([]);
+                        setArmedBatchDelete(false);
+                        setSelectMode(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-md bg-rose-500 text-white text-xs font-medium"
+                    >
+                      Confirm delete ({selectedIds.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setArmedBatchDelete(false)}
+                      aria-label="Cancel batch delete"
+                      className="p-1.5 text-slate-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setArmedBatchDelete(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-medium transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete selected
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* List or Empty State */}
       {filtered.length === 0 ? (
         <div className="py-16 text-center rounded-xl border border-dashed border-white/[0.1] bg-[#0E1219]/60 space-y-3">
@@ -219,6 +329,13 @@ export function LibraryView({
               workspaceName={wsMap.get(track.workspaceId)}
               isActive={activeTrackId === track.id}
               isPlaying={activeTrackId === track.id && isPlaying}
+              selectable={selectMode}
+              selected={selectedIds.includes(track.id)}
+              onToggleSelect={(t) =>
+                setSelectedIds((prev) =>
+                  prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]
+                )
+              }
               onPlay={onPlay}
               onSelect={onSelect}
               onToggleLike={onToggleLike}

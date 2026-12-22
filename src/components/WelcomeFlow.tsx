@@ -31,7 +31,6 @@ interface WelcomeFlowProps {
   step: "auth" | "intent";
   onGoogleSignIn: () => Promise<void>;
   onEmailAuthSuccess: (user: User, message: string) => void;
-  onContinueAsGuest: () => void;
   onLaunchDestination: (tab: NavTab) => void;
   onBackToLanding?: () => void;
 }
@@ -82,7 +81,6 @@ export function WelcomeFlow({
   step,
   onGoogleSignIn,
   onEmailAuthSuccess,
-  onContinueAsGuest,
   onLaunchDestination,
   onBackToLanding,
 }: WelcomeFlowProps) {
@@ -173,7 +171,7 @@ export function WelcomeFlow({
               </span>
             </div>
             <span className="text-xs text-slate-400 truncate">
-              {authUser ? authUser.email : "Guest session"}
+              {authUser?.email || ""}
             </span>
           </div>
 

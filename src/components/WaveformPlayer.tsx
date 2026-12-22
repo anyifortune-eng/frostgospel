@@ -147,7 +147,11 @@ export function WaveformPlayer({
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(track.audioUrl);
+        const isLocal = track.audioUrl.startsWith("/api/");
+        const res = await fetch(
+          track.audioUrl,
+          isLocal ? { credentials: "same-origin" } : { mode: "cors" }
+        );
         if (!res.ok) return;
         const arrayBuf = await res.arrayBuffer();
         const OfflineCtx =

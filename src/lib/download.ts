@@ -41,8 +41,16 @@ export function saveBlob(blob: Blob, fileName: string): void {
 export async function downloadTrackFile(track: DownloadableTrack): Promise<void> {
   const isLocal = track.audioUrl.startsWith("/api/");
   const url = isLocal ? withParam(track.audioUrl, "download", "1") : track.audioUrl;
-  const res = await fetch(url, { credentials: "include" });
+  let res: Response;
+  try {
+    res = await fetch(url, isLocal ? { credentials: "same-origin" } : { mode: "cors" });
+  } catch {
+    res = await fetch(`/api/tracks/${encodeURIComponent(track.id)}/audio?download=1`, {
+      credentials: "same-origin",
+    });
+  }
   if (!res.ok) {
+    if (res.status === 401) throw new Error("Please sign in to download tracks.");
     if (res.status === 403) throw new Error("Downloads are paused by the admin right now.");
     if (res.status === 404) throw new Error("This song's file is missing. Try making it again.");
     throw new Error(`Download failed (${res.status}).`);

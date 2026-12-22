@@ -18,11 +18,12 @@ import fs from "fs";
 import path from "path";
 
 export interface RequestContext {
-  /** "u_<firebase uid>" for signed-in users, "g_<device id>" for guests. */
+  /** "u_<firebase uid>" for signed-in users. */
   userKey: string;
   uid: string | null;
   email: string;
   emailVerified: boolean;
+  /** True when caller is a guest/anonymous session. */
   isGuest: boolean;
   /** Verified owner/admin account. */
   isOwnerAdmin: boolean;
@@ -37,7 +38,7 @@ export function currentContext(): RequestContext {
       uid: null,
       email: "",
       emailVerified: false,
-      isGuest: true,
+      isGuest: false,
       isOwnerAdmin: false,
     }
   );

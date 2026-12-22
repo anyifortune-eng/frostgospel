@@ -225,8 +225,6 @@ export function BillingModal({
       setFeedback({ type: "err", text: "Enter a valid email address for your payment receipt." });
       return;
     }
-    // Open the tab straight away (phones block tabs opened after a delay).
-    const tab = window.open("", "_blank");
     setBusy(true);
     setFeedback(null);
     setPendingOther(null);
@@ -242,17 +240,11 @@ export function BillingModal({
       }
       rememberPendingPayment(provider, data.reference);
       setPendingOther({ provider, reference: data.reference, checkoutUrl: data.checkoutUrl });
-      if (tab && !tab.closed) {
-        tab.location.href = data.checkoutUrl;
-        setFeedback({
-          type: "ok",
-          text: "Checkout opened in a new tab. After paying, come back here and tap \"I've paid\".",
-        });
-      } else {
-        setFeedback({ type: "ok", text: "Checkout is ready. Tap \"Open checkout\" to pay." });
-      }
+      setFeedback({
+        type: "ok",
+        text: "Checkout link is ready below. Open it to pay, then tap \"I've paid\".",
+      });
     } catch (err) {
-      if (tab && !tab.closed) tab.close();
       setFeedback({ type: "err", text: err instanceof Error ? err.message : "Could not start checkout." });
     } finally {
       setBusy(false);

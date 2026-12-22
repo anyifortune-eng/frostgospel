@@ -1,4 +1,4 @@
-import { Check, FolderPlus, Pencil, Trash2, X } from "lucide-react";
+import { Check, FolderPlus, Pencil, Play, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Track, Workspace } from "../types";
 import { TrackCard } from "./TrackCard";
@@ -14,6 +14,7 @@ interface WorkspacesViewProps {
   onRenameWorkspace?: (id: string, name: string) => Promise<void>;
   onDeleteWorkspace: (id: string) => Promise<void>;
   onPlay: (track: Track) => void;
+  onPlaySetlist?: (tracks: Track[]) => void;
   onSelect: (track: Track) => void;
   onToggleLike: (track: Track) => void;
   onTogglePin: (track: Track) => void;
@@ -34,6 +35,7 @@ export function WorkspacesView({
   onRenameWorkspace,
   onDeleteWorkspace,
   onPlay,
+  onPlaySetlist,
   onSelect,
   onToggleLike,
   onTogglePin,
@@ -69,6 +71,9 @@ export function WorkspacesView({
   const wsTracks = tracks
     .filter((t) => t.workspaceId === activeWs?.id)
     .sort((a, b) => (a.pinned === b.pinned ? 0 : a.pinned ? -1 : 1));
+  const totalSec = Math.round(wsTracks.reduce((sum, t) => sum + (t.durationSec || 0), 0));
+  const totalRuntimeLabel =
+    totalSec > 0 ? `${Math.floor(totalSec / 60)}m ${(totalSec % 60).toString().padStart(2, "0")}s` : "";
 
   const handleSelectFolder = (id: string) => {
     setSelectedWs(id);
@@ -241,13 +246,26 @@ export function WorkspacesView({
         {/* Workspace tracks */}
         <div className="md:col-span-8 space-y-2">
           {activeWs && (
-            <div className="pb-2 border-b border-white/[0.06] flex items-baseline justify-between">
-              <h2 className="text-base font-display font-semibold text-white">
-                {activeWs.name}
-              </h2>
-              <span className="text-xs font-mono tabular-nums text-slate-500">
-                {wsTracks.length} {wsTracks.length === 1 ? "item" : "items"}
-              </span>
+            <div className="pb-2 border-b border-white/[0.06] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-semibold text-white">
+                  {activeWs.name}
+                </h2>
+                <span className="text-xs font-mono tabular-nums text-slate-500">
+                  {wsTracks.length} {wsTracks.length === 1 ? "item" : "items"}
+                  {totalRuntimeLabel ? ` · ${totalRuntimeLabel} total` : ""}
+                </span>
+              </div>
+              {wsTracks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => (onPlaySetlist ? onPlaySetlist(wsTracks) : onPlay(wsTracks[0]))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  Play Setlist
+                </button>
+              )}
             </div>
           )}
 

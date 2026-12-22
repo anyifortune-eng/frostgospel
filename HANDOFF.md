@@ -43,6 +43,7 @@ Without `FIREBASE_SERVICE_ACCOUNT` the server stores data in `./data` (git-ignor
 | Area | What exists | Checked how |
 |---|---|---|
 | Build fix | Restored `src/data/presets.ts`; `.gitignore` fixed | tsc, build, server boots |
+| Typecheck sync fix | Restored `isGuest` on `RequestContext` (`server/store.ts`), added `"nigerian-gospel"` entries in `server.ts`, removed unused `onContinueAsGuest` prop from `<WelcomeFlow>` in `src/App.tsx` | `tsc --noEmit`, `vite build`, `npm test` (15/15) |
 | Community | Share button in song inspector; Community tab with New/Top/Following, search, play, like, comment, report, profiles, follow, playlists; admin takedown; 5 reports hide a song; public audio link `/api/social/audio/:id` (never exposes account ids) | `npm run test:social` (full flow), browser screenshot of feed and song drawer |
 | Phone app (PWA) | Manifest, icons, service worker, Install button, iPhone hint | Production build in Chromium: worker active, page opens offline, `/api` not cached |
 | Personas | Save/apply/delete style+voice presets (20 per account, sign-in needed) | `npm run test:personas`, browser screenshot |

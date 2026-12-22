@@ -4,6 +4,17 @@ export type NavTab = "create" | "studio" | "explore" | "community" | "library" |
 
 export type VocalGender = "auto" | "female" | "male" | "choir";
 
+export type VoicePersona =
+  | "auto"
+  | "Aoede"
+  | "Kore"
+  | "Leda"
+  | "Zephyr"
+  | "Fenrir"
+  | "Puck"
+  | "Charon"
+  | "Orus";
+
 export type OutputFormat = "mp3" | "wav";
 
 export type ModelChoice = "lyria-4" | "lyria-3-clip-preview" | "frost-synth";

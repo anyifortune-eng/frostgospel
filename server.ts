@@ -1097,6 +1097,15 @@ function buildSmartLocalScore(params: {
       hat: [1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 0],
       bass: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
     },
+    "nigerian-gospel": {
+      bpm: 112,
+      key: "D major",
+      chords: ["Dmaj9", "A", "Bm7", "Gmaj9"],
+      kick: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
+      snare: [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1],
+      hat: [1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1],
+      bass: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0],
+    },
     neosoul: {
       bpm: 88,
       key: "Eb major",
@@ -3403,6 +3412,7 @@ app.post("/api/prompt/enhance", async (req: Request, res: Response) => {
     const style = inferSynthStyle(base);
     const additions: Record<SynthInstrumentStyle, string> = {
       gospel: "felt piano, Hammond B3 organ, stacked choir harmonies, warm sub bass, live brushed snare, 82 BPM",
+      "nigerian-gospel": "talking drum, shekere, ogene bell, twin highlife electric guitar, warm Rhodes EP, Afrobeat brass stabs, live 5-string bass, stacked Nigerian choir, 112 BPM",
       neosoul: "Fender Rhodes electric piano, pocket bassline, dusty crisp drums, velvety harmonies, 88 BPM",
       afro: "syncopated log drums, shimmering clean guitar plucks, warm sub bass, shaker groove, 108 BPM",
       synthwave: "analog Juno poly pads, arpeggiated bassline, punchy snare reverb, wide stereo mix, 116 BPM",

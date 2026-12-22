@@ -40,7 +40,7 @@ export function makeReference(userKey: string): string {
 }
 
 export function userKeyFromReference(ref: string): string {
-  const m = /^FG_(u_[A-Za-z0-9]{6,128})_[a-f0-9]{12}$/.exec(ref);
+  const m = /^FG_(u_[A-Za-z0-9_-]{6,128})_[a-f0-9]{12}$/.exec(ref);
   return m ? m[1] : "";
 }
 

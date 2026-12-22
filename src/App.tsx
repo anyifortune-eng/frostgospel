@@ -1149,19 +1149,6 @@ export default function App() {
           step={entryPhase}
           onGoogleSignIn={handleSignInGoogle}
           onEmailAuthSuccess={handleEmailAuthSuccess}
-          onContinueAsGuest={() => {
-            const pendingTarget = pendingTemplateTargetRef.current;
-            if (pendingTarget) {
-              pendingTemplateTargetRef.current = null;
-              if (typeof window !== "undefined") {
-                window.sessionStorage.setItem("fg_entered", "1");
-              }
-              setNav(pendingTarget);
-              setEntryPhase("app");
-            } else {
-              setEntryPhase("intent");
-            }
-          }}
           onBackToLanding={() => setEntryPhase("landing")}
           onLaunchDestination={(tab) => {
             if (typeof window !== "undefined") {
