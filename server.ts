@@ -924,6 +924,11 @@ app.get("/.well-known/oauth-cimd", (req: Request, res: Response) => {
   });
 });
 
+// The connector has no sign-in. Claude asks these addresses first and must hear "not here", not get the app page.
+app.all(["/.well-known/*", "/register", "/authorize", "/token"], (_req: Request, res: Response) => {
+  res.status(404).json({ error: "not_found" });
+});
+
 const audioUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 28 * 1024 * 1024 },

@@ -7,29 +7,19 @@ import {guideHtml} from './scripts/guideHtml.ts';
 
 // Render sets RENDER=true. There the site is frostgospel.com with Fortune's own Firebase project.
 const OWN_HOST = process.env.RENDER === 'true';
-const STUDIO_URL = 'https://frostgospel.ai.studio';
-const OWN_URL = 'https://frostgospel.com';
 
 export default defineConfig(() => {
   return {
     define: {__OWN_HOST__: JSON.stringify(OWN_HOST)},
     plugins: [
-      // Search engines and shared links must see the address of the host being built.
+      // Page addresses for search engines are frostgospel.com on every host, so Google sees one site, not two copies.
       {
-        name: 'own-site-address',
-        transformIndexHtml: (html: string) => (OWN_HOST ? html.replaceAll(STUDIO_URL, OWN_URL) : html),
+        name: 'guide-page',
         closeBundle(error?: Error): void {
           if (error) return;
           const guide = path.resolve(import.meta.dirname, 'dist', 'guide.md');
           if (fs.existsSync(guide)) {
             fs.writeFileSync(guide.replace(/md$/, 'html'), guideHtml(fs.readFileSync(guide, 'utf-8')));
-          }
-          if (!OWN_HOST) return;
-          for (const name of ['robots.txt', 'sitemap.xml', 'llms.txt', 'guide.md', 'guide.html', 'privacy.html', 'terms.html']) {
-            const file = path.resolve(import.meta.dirname, 'dist', name);
-            if (fs.existsSync(file)) {
-              fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replaceAll(STUDIO_URL.slice(8), OWN_URL.slice(8)));
-            }
           }
         },
       },

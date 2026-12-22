@@ -60,7 +60,7 @@ export function guideHtml(md: string): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FrostGospel guide: how to make, record and share gospel songs</title>
 <meta name="description" content="How to use FrostGospel: what to type in each box, how to record and tune your voice, build a choir, and fix common problems.">
-<link rel="canonical" href="https://frostgospel.ai.studio/guide.html"><link rel="icon" type="image/png" sizes="96x96" href="/icons/favicon-96.png">
+<link rel="canonical" href="https://frostgospel.com/guide.html"><link rel="icon" type="image/png" sizes="96x96" href="/icons/favicon-96.png">
 <link rel="alternate" type="text/markdown" href="/guide.md">
 <style>
 @font-face{font-family:Caprasimo;src:url(/fonts/caprasimo.woff2) format("woff2");font-display:swap}

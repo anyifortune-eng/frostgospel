@@ -12,8 +12,9 @@ Things to know before helping someone:
 
 ## Guide
 
-- [Full guide in plain text](https://frostgospel.ai.studio/guide.md): every screen, box, limit, tag, tool and error message
-- [Same guide as a web page](https://frostgospel.ai.studio/guide.html)
+- [About FrostGospel](https://frostgospel.com/about.html): what it is, who made it, what it costs
+- [Full guide in plain text](https://frostgospel.com/guide.md): every screen, box, limit, tag, tool and error message
+- [Same guide as a web page](https://frostgospel.com/guide.html)
 
 ## Code
 

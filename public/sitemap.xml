@@ -1,19 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://frostgospel.ai.studio/</loc>
+    <loc>https://frostgospel.com/</loc>
     <lastmod>2026-12-22</lastmod>
   </url>
   <url>
-    <loc>https://frostgospel.ai.studio/guide.html</loc>
+    <loc>https://frostgospel.com/about.html</loc>
     <lastmod>2026-12-22</lastmod>
   </url>
   <url>
-    <loc>https://frostgospel.ai.studio/privacy.html</loc>
+    <loc>https://frostgospel.com/guide.html</loc>
     <lastmod>2026-12-22</lastmod>
   </url>
   <url>
-    <loc>https://frostgospel.ai.studio/terms.html</loc>
+    <loc>https://frostgospel.com/privacy.html</loc>
+    <lastmod>2026-12-22</lastmod>
+  </url>
+  <url>
+    <loc>https://frostgospel.com/terms.html</loc>
     <lastmod>2026-12-22</lastmod>
   </url>
 </urlset>

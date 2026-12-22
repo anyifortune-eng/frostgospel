@@ -1,6 +1,6 @@
 # FrostGospel guide
 
-How to use every part of FrostGospel, for people and for AI assistants. Site: https://frostgospel.ai.studio. Last checked against the app: 22 December 2026.
+How to use every part of FrostGospel, for people and for AI assistants. Site: https://frostgospel.com. Last checked against the app: 22 December 2026.
 
 ## What it is
 

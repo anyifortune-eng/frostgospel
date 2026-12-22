@@ -594,6 +594,7 @@ export function LandingPage({
           <nav aria-label="Help" className="flex flex-col gap-3">
             <a href="#questions" className="hover:text-white">Questions</a>
             <a href="/guide.html" className="hover:text-white">Guide</a>
+            <a href="/about.html" className="hover:text-white">About</a>
             <a href="/privacy.html" className="hover:text-white">Privacy Policy</a>
             <a href="/terms.html" className="hover:text-white">Terms of Service</a>
             <button type="button" onClick={() => setShowDonateModal(true)} className="text-left hover:text-white">

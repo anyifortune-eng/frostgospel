@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://frostgospel.ai.studio/sitemap.xml
+Sitemap: https://frostgospel.com/sitemap.xml
