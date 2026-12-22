@@ -1,5 +1,5 @@
-export type EditKind = "extend" | "inpaint" | "stem" | "lyrics" | "cover" | "remaster";
-export const EDIT_KINDS: EditKind[] = ["extend", "inpaint", "stem", "lyrics", "cover", "remaster"];
+export type EditKind = "extend" | "inpaint" | "stem" | "lyrics" | "cover" | "remaster" | "change";
+export const EDIT_KINDS: EditKind[] = ["extend", "inpaint", "stem", "lyrics", "cover", "remaster", "change"];
 
 const TITLE_ENDING: Record<EditKind, string> = {
   extend: "Extended",
@@ -8,6 +8,7 @@ const TITLE_ENDING: Record<EditKind, string> = {
   lyrics: "New Lyrics",
   cover: "Cover",
   remaster: "Remaster",
+  change: "New Version",
 };
 
 /** "My Song (Cover)" remastered becomes "My Song (Remaster)", not "My Song (Cover) (Remaster)". */
@@ -73,6 +74,13 @@ export function buildEditPrompt(
           `Re-record this exact song as a cover in a new style. Keep the same melody, chord progression, ` +
           `song structure and lyrics, but change the arrangement, instruments and vocal delivery to: ${instruction}`,
         summary: `Cover: ${instruction.slice(0, 60)}`,
+      };
+    case "change":
+      return {
+        prompt:
+          "Make a new version of this same song. Change only what is listed here, and make each change easy to hear. " +
+          `Keep the main melody, the chords, the song structure and everything else that is not listed. ${instruction}`,
+        summary: `Changed: ${instruction.slice(0, 60)}`,
       };
     case "remaster": {
       const different = opts.different ?? 20;

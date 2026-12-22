@@ -2,6 +2,10 @@ import { saveBlob } from "../lib/download";
 import { MasterPanel } from "./MasterPanel";
 import { LyricVideoPanel } from "./LyricVideoPanel";
 import { SamplePanel } from "./SamplePanel";
+import { ChangePicker } from "./ChangePicker";
+import { LyricsProjector } from "./LyricsProjector";
+import { PracticePanel } from "./PracticePanel";
+import { describeChanges, type ChangeChoices } from "../lib/changeItUp";
 import {
   AudioLines,
   Copy,
@@ -12,7 +16,9 @@ import {
   Mic2,
   Pause,
   Play,
+  Projector,
   Share2,
+  Shuffle,
   RefreshCw,
   Scissors,
   Sliders,
@@ -91,12 +97,15 @@ export function TrackInspector({
   onToast,
 }: TrackInspectorProps) {
   const [tab, setTab] = useState<"lyrics" | "studio">("lyrics");
-  const [editType, setEditType] = useState<EditType>("extend");
+  const [editType, setEditType] = useState<EditType>("change");
   const [direction, setDirection] = useState<"extend" | "prepend">("extend");
   const [startTime, setStartTime] = useState("0:30");
   const [endTime, setEndTime] = useState("0:45");
   const [instruction, setInstruction] = useState("");
   const [different, setDifferent] = useState(20);
+  const [changes, setChanges] = useState<ChangeChoices>({});
+  const [about, setAbout] = useState("");
+  const [projecting, setProjecting] = useState(false);
   const [editFormat, setEditFormat] = useState<OutputFormat>(track.format);
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(track.title);
@@ -112,20 +121,28 @@ export function TrackInspector({
     setEditingTitle(false);
     setEditError(null);
     setInstruction("");
+    setChanges({});
+    setAbout("");
+    setProjecting(false);
     setConfirmDelete(false);
   }, [track.id, track.title, track.format]);
 
   const handleRunEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     setEditError(null);
-    if (!instruction.trim() && editType !== "remaster") {
+    const changeText = editType === "change" ? describeChanges(changes, about) : "";
+    if (editType === "change" && !changeText) {
+      setEditError("Tap at least one thing to change.");
+      return;
+    }
+    if (!instruction.trim() && editType !== "remaster" && editType !== "change") {
       setEditError("Enter instructions describing how to edit or extend the song.");
       return;
     }
     try {
       await onEditTrack(track, {
         editType,
-        instruction: instruction.trim(),
+        instruction: changeText || instruction.trim(),
         startTime: editType === "inpaint" ? startTime.trim() : undefined,
         endTime: editType === "inpaint" ? endTime.trim() : undefined,
         direction: editType === "extend" ? direction : undefined,
@@ -420,6 +437,16 @@ export function TrackInspector({
                   </button>
                 </div>
               </div>
+              {track.lyrics && (
+                <button
+                  type="button"
+                  onClick={() => setProjecting(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-md border border-white/[0.12] py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06]"
+                >
+                  <Projector className="h-3.5 w-3.5 text-[#7DD3FC]" />
+                  Show on projector
+                </button>
+              )}
               {track.lyrics ? (
                 <pre className="text-xs font-sans whitespace-pre-wrap leading-relaxed text-slate-200 bg-[#090C11] border border-white/[0.06] rounded-lg p-3">
                   {track.lyrics}
@@ -435,6 +462,7 @@ export function TrackInspector({
           </div>
         ) : (
           <div className="space-y-4">
+            <PracticePanel track={track} onToast={onToast} />
             <MasterPanel track={track} onSaved={onMasteredSaved} onToast={onToast} />
             <LyricVideoPanel track={track} onToast={onToast} />
             {onUseAsReference && (
@@ -482,6 +510,7 @@ export function TrackInspector({
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
+                      { id: "change", label: "Change it up", icon: Shuffle },
                       { id: "extend", label: "Extend", icon: RefreshCw },
                       { id: "inpaint", label: "Replace section", icon: Scissors },
                       { id: "stem", label: "Stems / remix", icon: Sliders },
@@ -496,7 +525,7 @@ export function TrackInspector({
                         key={item.id}
                         type="button"
                         onClick={() => setEditType(item.id)}
-                        className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
+                        className={`${item.id === "change" ? "col-span-2 " : ""}flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
                           editType === item.id
                             ? "bg-[#192230] border-[#7DD3FC]/40 text-white"
                             : "bg-[#090C11] border-white/[0.08] text-slate-400 hover:text-slate-200"
@@ -594,6 +623,16 @@ export function TrackInspector({
                   </div>
                 )}
 
+                {editType === "change" && (
+                  <>
+                    <ChangePicker choices={changes} about={about} onChoices={setChanges} onAbout={setAbout} />
+                    <p className="text-[11px] leading-relaxed text-slate-400">
+                      Uses 1 credit and makes a new song. Your original is kept. The AI may not sing every language perfectly, so listen before you share.
+                    </p>
+                  </>
+                )}
+
+                {editType !== "change" && (
                 <div className="space-y-1.5">
                   <label htmlFor="edit-instruction" className="text-xs text-slate-300">
                     {editType === "extend"
@@ -629,6 +668,7 @@ export function TrackInspector({
                     className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-[#E6ECF5] placeholder:text-slate-600 focus:border-[#7DD3FC]/50 focus:outline-none resize-none leading-relaxed"
                   />
                 </div>
+                )}
 
                 {editType === "stem" && (
                   <div className="space-y-1.5">
@@ -687,6 +727,8 @@ export function TrackInspector({
           </div>
         )}
       </div>
+
+      {projecting && track.lyrics && <LyricsProjector title={track.title} lyrics={track.lyrics} onClose={() => setProjecting(false)} />}
 
       {/* Footer Danger action */}
       <div className="px-4 py-3 border-t border-white/[0.06] flex items-center justify-between gap-2 shrink-0">

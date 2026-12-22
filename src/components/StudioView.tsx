@@ -1,6 +1,8 @@
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   CopyPlus,
   Download,
   Drum,
@@ -11,12 +13,14 @@ import {
   MessageSquare,
   Mic,
   Music,
+  NotebookPen,
   Pause,
   Piano,
   Play,
   Plus,
   Repeat,
   RotateCcw,
+  RotateCw,
   Save,
   Scissors,
   Send,
@@ -92,7 +96,7 @@ interface StudioViewProps {
 }
 
 type StudioRoom = "workbench" | "producer";
-type DockTab = "mixer" | "fx" | "drums" | "loops" | "sounds" | "keys";
+type DockTab = "mixer" | "fx" | "drums" | "loops" | "sounds" | "keys" | "words";
 type SnapMode = "off" | "beat" | "bar";
 
 interface ProducerLogEntry {
@@ -172,6 +176,8 @@ interface SerializedStudioTrack {
 
 interface StudioDraftSnapshot {
   projectTitle: string;
+  /** Lyrics and notes for the singer. */
+  words?: string;
   bpm: number;
   musicalKey: MusicalKey;
   masterProfile: MasterProfileId;
@@ -227,6 +233,8 @@ export function StudioView({
 }: StudioViewProps) {
   const [room, setRoom] = useState<StudioRoom>("workbench");
   const [projectTitle, setProjectTitle] = useState("FrostGospel Session");
+  const [words, setWords] = useState("");
+  const [history, setHistory] = useState({ undo: 0, redo: 0 });
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -286,6 +294,7 @@ export function StudioView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tapTimesRef = useRef<number[]>([]);
   const undoStackRef = useRef<StudioTrack[][]>([]);
+  const redoStackRef = useRef<StudioTrack[][]>([]);
   const hasRestoredDraftRef = useRef(false);
   const isRestoringDraftRef = useRef(false);
 
@@ -378,11 +387,13 @@ export function StudioView({
     [snapMode, bpm, settings.beatsPerBar]
   );
 
+  const copyTracks = () => tracksRef.current.map((t) => ({ ...t, fx: { ...t.fx } }));
+  const countHistory = () => setHistory({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
+
   const pushUndo = useCallback(() => {
-    undoStackRef.current = [
-      ...undoStackRef.current.slice(-14),
-      tracksRef.current.map((t) => ({ ...t, fx: { ...t.fx } })),
-    ];
+    undoStackRef.current = [...undoStackRef.current.slice(-29), copyTracks()];
+    redoStackRef.current = [];
+    countHistory();
   }, []);
 
   const handleUndo = useCallback(() => {
@@ -391,9 +402,43 @@ export function StudioView({
       onToast("Nothing to undo.");
       return;
     }
+    redoStackRef.current.push(copyTracks());
+    countHistory();
     setTracks(prev);
     onToast("Undid last studio change.");
   }, [onToast]);
+
+  const handleRedo = useCallback(() => {
+    const next = redoStackRef.current.pop();
+    if (!next) {
+      onToast("Nothing to redo.");
+      return;
+    }
+    undoStackRef.current.push(copyTracks());
+    countHistory();
+    setTracks(next);
+    onToast("Put the change back.");
+  }, [onToast]);
+
+  /** Moves a track one place up or down in the list. */
+  const moveTrack = (id: string, by: -1 | 1) => {
+    const from = tracksRef.current.findIndex((t) => t.id === id);
+    const to = from + by;
+    if (from < 0 || to < 0 || to >= tracksRef.current.length) return;
+    pushUndo();
+    setTracks((prev) => {
+      const next = [...prev];
+      next.splice(to, 0, ...next.splice(from, 1));
+      return next;
+    });
+  };
+
+  const nextColor = (id: string) => {
+    const now = tracksRef.current.find((t) => t.id === id);
+    if (!now) return;
+    pushUndo();
+    updateTrack(id, { color: TRACK_COLORS[(TRACK_COLORS.indexOf(now.color) + 1) % TRACK_COLORS.length] });
+  };
 
   const stopPlayback = useCallback(() => {
     activeNodesRef.current.forEach((h) => {
@@ -1343,6 +1388,7 @@ export function StudioView({
     } catch {
       // ignore storage errors
     }
+    setWords("");
     onToast("Started a clean Studio session.");
   };
 
@@ -1395,6 +1441,7 @@ export function StudioView({
 
     isRestoringDraftRef.current = true;
     if (draft.projectTitle) setProjectTitle(draft.projectTitle);
+    if (typeof draft.words === "string") setWords(draft.words);
     if (typeof draft.bpm === "number" && draft.bpm >= 50 && draft.bpm <= 200) setBpm(draft.bpm);
     if (draft.musicalKey && MUSICAL_KEYS.includes(draft.musicalKey)) setMusicalKey(draft.musicalKey);
     if (draft.masterProfile && MASTER_PROFILES.some((m) => m.id === draft.masterProfile)) {
@@ -1538,6 +1585,7 @@ export function StudioView({
 
         const snapshot: StudioDraftSnapshot = {
           projectTitle,
+          words,
           bpm,
           musicalKey,
           masterProfile,
@@ -1571,7 +1619,7 @@ export function StudioView({
       }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [projectTitle, bpm, musicalKey, masterProfile, drumPresetId, drumBars, drumRows, tracks, onToast]);
+  }, [projectTitle, words, bpm, musicalKey, masterProfile, drumPresetId, drumBars, drumRows, tracks, onToast]);
 
   useEffect(() => {
     if (!initialBlueprint) return;
@@ -1752,7 +1800,13 @@ export function StudioView({
         setSettingsTab("tuner");
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        handleUndo();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
+      } else if (e.metaKey || e.ctrlKey || e.altKey) {
+        return; // copy, save, refresh and the browser's other shortcuts
       } else if (e.key.toLowerCase() === "r") {
         e.preventDefault();
         void handleToggleRecord();
@@ -1777,6 +1831,7 @@ export function StudioView({
   }, [
     isActive,
     handleUndo,
+    handleRedo,
     handleToggleRecord,
     handleSplitSelected,
     handleDuplicateSelected,
@@ -1970,11 +2025,22 @@ export function StudioView({
               <button
                 type="button"
                 onClick={handleUndo}
+                disabled={history.undo === 0}
                 title="Undo (Ctrl+Z)"
                 aria-label="Undo"
-                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06]"
+                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-35"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={history.redo === 0}
+                title="Redo (Ctrl+Y)"
+                aria-label="Redo"
+                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-35"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
               </button>
             </>
           )}
@@ -2176,6 +2242,7 @@ export function StudioView({
             <span><strong className="text-[#7DD3FC]">M / S</strong> Mute / Solo</span>
             <span><strong className="text-[#7DD3FC]">T</strong> Tuner</span>
             <span><strong className="text-[#7DD3FC]">Ctrl+Z</strong> Undo</span>
+            <span><strong className="text-[#7DD3FC]">Ctrl+Y</strong> Redo</span>
           </div>
           <button
             type="button"
@@ -2776,10 +2843,18 @@ export function StudioView({
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1.5">
-                              <span
-                                className="h-2.5 w-2.5 rounded-sm shrink-0"
-                                style={{ backgroundColor: track.color }}
-                              />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  nextColor(track.id);
+                                }}
+                                aria-label={`Change the colour of ${track.name}`}
+                                title="Change colour"
+                                className="-m-1.5 p-1.5 shrink-0"
+                              >
+                                <span className="block h-3 w-3 rounded-sm" style={{ backgroundColor: track.color }} />
+                              </button>
                               <input
                                 value={track.name}
                                 onChange={(e) => updateTrack(track.id, { name: e.target.value })}
@@ -2846,6 +2921,14 @@ export function StudioView({
 
                             <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
                               <span>{gainToDb(track.gain)}</span>
+                              <span className="flex">
+                                <button type="button" onClick={(e) => { e.stopPropagation(); moveTrack(track.id, -1); }} disabled={tracks[0].id === track.id} aria-label={`Move ${track.name} up`} title="Move up" className="px-1.5 py-0.5 text-slate-400 hover:text-white disabled:opacity-25">
+                                  <ArrowUp className="h-3 w-3" />
+                                </button>
+                                <button type="button" onClick={(e) => { e.stopPropagation(); moveTrack(track.id, 1); }} disabled={tracks[tracks.length - 1].id === track.id} aria-label={`Move ${track.name} down`} title="Move down" className="px-1.5 py-0.5 text-slate-400 hover:text-white disabled:opacity-25">
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                              </span>
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -2969,6 +3052,7 @@ export function StudioView({
                     { id: "loops", label: "Loops", icon: Music },
                     { id: "sounds", label: "Sounds", icon: Sparkles },
                     { id: "keys", label: "Keys", icon: Piano },
+                    { id: "words", label: "Lyrics", icon: NotebookPen },
                   ] as const
                 ).map((t) => {
                   const Icon = t.icon;
@@ -3276,6 +3360,37 @@ export function StudioView({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {dockTab === "words" && (
+                <div className="flex h-full min-h-[8rem] flex-col gap-2">
+                  {libraryTracks.some((t) => t.lyrics) && (
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const song = libraryTracks.find((t) => t.id === e.target.value);
+                        if (song?.lyrics) setWords((w) => (w.trim() ? `${w.trimEnd()}\n\n${song.lyrics}` : song.lyrics));
+                      }}
+                      aria-label="Bring in lyrics from a song"
+                      className="w-full max-w-xs shrink-0 rounded-md border border-white/[0.08] bg-[#090C11] px-2 py-1.5 text-xs text-slate-200"
+                    >
+                      <option value="">Bring in lyrics from a song</option>
+                      {libraryTracks.filter((t) => t.lyrics).slice(0, 40).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <textarea
+                    value={words}
+                    maxLength={20000}
+                    onChange={(e) => setWords(e.target.value)}
+                    aria-label="Lyrics and notes"
+                    placeholder="Write or paste your lyrics and notes here. They stay open while you record."
+                    className="min-h-0 w-full flex-1 resize-none rounded-lg border border-white/[0.08] bg-[#090C11] px-4 py-3 text-base leading-relaxed text-white placeholder:text-slate-600 focus:border-[#7DD3FC]/50 focus:outline-none"
+                  />
                 </div>
               )}
 
