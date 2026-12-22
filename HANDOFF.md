@@ -109,7 +109,7 @@ BandLab: 250K+ royalty-free Sounds with weekly claims; Sampler and Looper; SongS
 ### Gaps that can be built free (recommended order)
 (Done 2026-12-22: mastering strength slider; Structure and Reference strength sliders; lyric video; sound library; Voice Cleaner; Keys/MIDI; Sample & Mashup.)
 5. ~~Simple pitch correction~~ DONE 2026-12-22 (Studio > Tune voice).
-Next: Remaster (item 2 under "Next"), then a signed-in walk through BandLab and Suno in the owner's Chrome to refresh this gap list.
+Next: smart chords in Keys (see "New build order" below).
 Not possible on free tools: Custom Models (training), true voice cloning, paid distribution APIs.
 
 ## Signed-in walk through Suno and BandLab (2026-12-22, free accounts, looked only, nothing created)
