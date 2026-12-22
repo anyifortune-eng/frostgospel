@@ -897,6 +897,16 @@ function toPublicTrack(track: StoredTrack) {
 // Express App Setup
 // ============================================================================
 const app = express();
+
+// FrostGospel has one home: frostgospel.com (Fortune's decision, 22 Dec 2026). The published AI Studio copy only sends people there.
+// The AI Studio preview (development mode), Render and a computer at home are not affected.
+app.use((req: Request, res: Response, next) => {
+  const oldHome = process.env.NODE_ENV === "production" && process.env.RENDER !== "true" && !/^(localhost|127\.0\.0\.1)(:|$)/.test(String(req.headers.host || ""));
+  // Google's ownership file must stay readable at the old address for its "change of address" check.
+  if (!oldHome || /^\/google[0-9a-f]+\.html$/.test(req.path)) return next();
+  if (req.method !== "GET" && req.method !== "HEAD") return res.status(410).json({ error: "FrostGospel has moved. Please open https://frostgospel.com" });
+  return res.redirect(301, new URL(req.originalUrl.replace(/^[/\\]+/, "/"), "https://frostgospel.com").href);
+});
 app.use(
   express.json({
     limit: "15mb",

@@ -102,7 +102,7 @@ Do not delete code to make errors go away. Write the exact error and what you tr
 
 ## Two homes (do not mix them up)
 - frostgospel.com runs on Render (`render.yaml`, free plan) with Fortune's own Firebase project `frost-gospel-studio` (`firebase-own-config.json`).
-- frostgospel.ai.studio runs on AI Studio with the project AI Studio made (`firebase-applet-config.json`). Accounts and songs are separate.
+- frostgospel.ai.studio is retired (22 Dec 2026): the published copy only sends visitors to frostgospel.com. Never delete the AI Studio app or its Google project (the Gemini key may belong to it). Its old accounts and songs stay in its own database (`firebase-applet-config.json`).
 - Render sets `RENDER=true`; `vite.config.ts` and `server/firebaseConfig.ts` use it to choose the project and the site address. Never edit one without the other.
 - Database rules live in `firestore.rules`. After a change, publish them in BOTH Firebase projects.
 - A push to GitHub does NOT publish by itself: press Render > frostgospel > Manual Deploy > Deploy latest commit, then check the live page.
@@ -119,5 +119,5 @@ Songs and covers from Hugging Face are called from the visitor's browser only, n
 GitHub `main` is the one true copy. Only one AI edits at a time.
 1. Start: pull from GitHub (AI Studio: GitHub icon > "Pull changes to Google AI Studio"). Read the newest lines of HANDOFF.md.
 2. Finish: `npx tsc --noEmit`, `npx vite build`, `npm test`, update HANDOFF.md (and `public/guide.md` if a button changed), then push to `main`. Never leave finished work only in AI Studio.
-3. Publish both homes after a push: Render > Manual Deploy > Deploy latest commit (frostgospel.com, the real site), then AI Studio > Publish > Republish (frostgospel.ai.studio, the old address with its own separate accounts and songs).
+3. Publish the one home after a push: Render > Manual Deploy > Deploy latest commit (frostgospel.com). Do not republish in AI Studio; use it only to edit, and pull from GitHub first.
 4. Check `/api/state` on frostgospel.com: `"keepsSongs":true` and `"storage":"firestore"`.
