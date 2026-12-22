@@ -154,6 +154,7 @@ input[type="range"].studio-slider::-moz-range-thumb {
 }
 
 .fg-landing {
+  --edge: 1.25rem;
   background: #0c1530;
   color: #dce6f7;
 }
@@ -173,14 +174,13 @@ input[type="range"].studio-slider::-moz-range-thumb {
   letter-spacing: -0.012em;
   text-wrap: balance;
 }
+/* One left edge for the whole page, header to footer */
 .fg-wrap {
-  max-width: 80rem;
-  margin-inline: auto;
-  padding-inline: 1.25rem;
+  padding-inline: var(--edge);
 }
 @media (min-width: 40rem) {
-  .fg-wrap {
-    padding-inline: 2.5rem;
+  .fg-landing {
+    --edge: max(2.5rem, calc((100vw - 95rem) / 2));
   }
 }
 .fg-btn,
@@ -220,6 +220,7 @@ input[type="range"].studio-slider::-moz-range-thumb {
 .fg-windows {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
   gap: clamp(0.35rem, 1.1vw, 0.9rem);
   height: clamp(17rem, 46vh, 24rem);
 }
@@ -281,15 +282,126 @@ input[type="range"].studio-slider::-moz-range-thumb {
   text-align: center;
 }
 
-.fg-sleeves {
-  display: grid;
-  gap: 2.25rem 1.25rem;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+/* Full-width photos, words sitting on the photo's dark side */
+.fg-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: min(calc(100svh - 4rem), 60rem);
+  background: #0c1530;
 }
-@media (min-width: 64rem) {
-  .fg-sleeves {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+.fg-hero img,
+.fg-price > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fg-hero img {
+  object-position: 50% 0;
+}
+.fg-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, #0c1530 4%, rgb(12 21 48 / 0.72) 34%, transparent 62%);
+}
+.fg-hero-words {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 0 var(--edge) 2.25rem;
+}
+@media (min-width: 40rem) {
+  .fg-hero-words {
+    padding: 0 var(--edge) 3rem;
   }
+}
+@media (min-width: 48rem) {
+  .fg-hero-words h1 {
+    max-width: 8.2em;
+  }
+  .fg-hero::after {
+    background: linear-gradient(to right, rgb(12 21 48 / 0.9), rgb(12 21 48 / 0.55) 40%, transparent 62%),
+      linear-gradient(to top, #0c1530, transparent 30%);
+  }
+}
+.fg-tile {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+}
+@media (min-width: 48rem) {
+  .fg-tile {
+    aspect-ratio: 6 / 5;
+  }
+}
+.fg-tile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fg-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(12 21 48 / 0.92), rgb(12 21 48 / 0.45) 34%, transparent 58%);
+}
+.fg-tile-words {
+  position: relative;
+  z-index: 1;
+  padding: 1.5rem 1.25rem;
+}
+@media (min-width: 40rem) {
+  .fg-tile-words {
+    padding: 2.5rem;
+  }
+}
+.fg-rail {
+  display: flex;
+  gap: 0.9rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--edge);
+  padding-inline: var(--edge);
+  scrollbar-width: none;
+}
+.fg-rail::-webkit-scrollbar {
+  display: none;
+}
+.fg-rail li {
+  flex: 0 0 min(74vw, 25rem);
+  scroll-snap-align: start;
+}
+.fg-arrow {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 999px;
+  background: #1b2a4e;
+  color: #fff;
+}
+.fg-arrow:hover {
+  background: #ffd67a;
+  color: #0c1530;
+}
+.fg-price {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: 44rem;
+}
+.fg-price > img {
+  object-position: 50% 25%;
+}
+.fg-price > .fg-wrap {
+  background: linear-gradient(to top, #0c1530 12%, rgb(12 21 48 / 0.78) 62%, transparent);
 }
 .fg-faq summary {
   list-style: none;

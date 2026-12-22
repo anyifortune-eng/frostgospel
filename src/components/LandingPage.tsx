@@ -1,4 +1,4 @@
-import { Pause, Play, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { EXPLORE_TEMPLATES } from "../data/presets";
@@ -34,22 +34,10 @@ const FAQ_ITEMS = [
 ];
 
 const STEPS = [
-  {
-    name: "Write",
-    text: "Type an idea or paste your own lyrics. Pick a sound such as gospel, Nigerian gospel, afro or soul, set the length, and get a full song.",
-  },
-  {
-    name: "Sing",
-    text: "Record with your phone or computer. Tune your voice, clean out the noise, and turn one voice into a duet, a trio or a small choir.",
-  },
-  {
-    name: "Play",
-    text: "Add keys, chords and drums on their own tracks, with a talking drum, highlife bell and log drum in the sound library.",
-  },
-  {
-    name: "Finish",
-    text: "Master the mix, make a cover and a lyric video, then download the song or share it with the FrostGospel community.",
-  },
+  { id: "write", name: "Write it", text: "Type an idea or paste your lyrics. Get a full song.", focus: "60% 40%" },
+  { id: "sing", name: "Sing it", text: "Record, tune your voice, and turn it into a choir.", focus: "40% 40%" },
+  { id: "play", name: "Play it", text: "Add keys, chords and drums, talking drum included.", focus: "70% 40%" },
+  { id: "finish", name: "Finish it", text: "Master it, give it a cover, and download it.", focus: "40% 30%" },
 ];
 
 // Frequency chords (Hz) tailored to each showcase template's harmonic character
@@ -219,16 +207,25 @@ export function LandingPage({
     }
   };
 
+  const railRef = useRef<HTMLUListElement | null>(null);
+  const slideRail = (dir: 1 | -1) => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rail.scrollBy({ left: dir * rail.clientWidth * 0.8, behavior: calm ? "auto" : "smooth" });
+  };
+
   const startLabel = authUser ? "Open the studio" : "Start free";
 
   return (
     <div className="fg-landing min-h-screen w-full overflow-x-hidden">
-      <header className="sticky top-0 z-40 bg-[#0C1530]/95">
+      <header className="sticky top-0 z-40 bg-[#0C1530]">
         <div className="fg-wrap flex h-16 items-center justify-between gap-6">
           <a href="#top" className="fg-poster text-[1.35rem] text-white">
             FrostGospel
           </a>
           <nav aria-label="Page sections" className="hidden items-center gap-8 text-[15px] text-[#B9C7E4] md:flex">
+            <a href="#hear" className="hover:text-white">Hear it</a>
             <a href="#make" className="hover:text-white">What you can make</a>
             <a href="#songs" className="hover:text-white">Starter songs</a>
             <a href="#price" className="hover:text-white">Price</a>
@@ -241,66 +238,58 @@ export function LandingPage({
       </header>
 
       <main id="top">
-        <section className="fg-wrap grid gap-x-12 gap-y-9 pb-16 pt-8 lg:grid-cols-12 lg:items-center lg:pb-24 lg:pt-12">
-          <div className="lg:col-span-5">
-            <h1 className="fg-poster text-[clamp(2.7rem,5.3vw,4.6rem)] leading-[1.02] text-white">
+        <section className="fg-hero">
+          <picture>
+            <source media="(max-width: 47.99rem)" srcSet="/landing/choir-phone.webp" />
+            <img src="/landing/choir.webp" width={1768} height={1000} alt="A gospel choir in blue and gold robes singing in front of stained-glass windows" />
+          </picture>
+          <div className="fg-hero-words">
+            <h1 className="fg-poster text-[clamp(3.1rem,7.2vw,7rem)] leading-[0.95] text-white">
               Bring one voice. Leave with a choir.
             </h1>
-            <p className="mt-6 max-w-[34rem] text-lg leading-relaxed text-[#C9D5EC]">
-              FrostGospel is a gospel music studio that opens in your browser. Write a song, sing it, add the harmony, keys and drums, then download it.
+            <p className="mt-5 max-w-[30rem] text-lg leading-snug text-white sm:text-xl">
+              The gospel music studio in your browser. Free for everyone until 2 February 2027.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
-              <button type="button" onClick={handlePrimaryEntry} className="fg-btn">
-                {startLabel}
+            <button type="button" onClick={handlePrimaryEntry} className="fg-btn mt-7">
+              {startLabel}
+            </button>
+          </div>
+        </section>
+
+        <section id="hear" className="fg-wrap py-16 lg:py-24">
+          <h2 className="fg-poster mb-10 text-[clamp(2.6rem,6vw,5.5rem)] leading-[0.98] text-white">Tap a window. Hear it sing.</h2>
+          <ChoirWindows silence={previewPlayingId !== null} />
+        </section>
+
+        <section id="make" aria-label="What you can make" className="grid md:grid-cols-2">
+          {STEPS.map((step) => (
+            <div key={step.id} className="fg-tile">
+              <img src={`/landing/${step.id}.webp`} width={1100} height={733} loading="lazy" alt="" style={{ objectPosition: step.focus }} />
+              <div className="fg-tile-words">
+                <h2 className="fg-poster text-[clamp(2.8rem,5.6vw,5.2rem)] leading-none text-white">{step.name}</h2>
+                <p className="mt-3 max-w-[24rem] text-lg leading-snug text-white">{step.text}</p>
+              </div>
+            </div>
+          ))}
+        </section>
+
+        <section id="songs" className="py-16 lg:py-24">
+          <div className="fg-wrap flex items-end justify-between gap-6">
+            <h2 className="fg-poster text-[clamp(2.2rem,4.6vw,4.2rem)] leading-none text-white">Start from a song</h2>
+            <div className="hidden gap-2 sm:flex">
+              <button type="button" onClick={() => slideRail(-1)} aria-label="Slide back" className="fg-arrow">
+                <ChevronLeft className="h-6 w-6" />
               </button>
-              <p className="text-[15px] text-[#B9C7E4]">Free for everyone until 2 February 2027</p>
+              <button type="button" onClick={() => slideRail(1)} aria-label="Slide forward" className="fg-arrow">
+                <ChevronRight className="h-6 w-6" />
+              </button>
             </div>
           </div>
-          <div className="lg:col-span-7">
-            <ChoirWindows silence={previewPlayingId !== null} />
-          </div>
-        </section>
-
-        <section id="make" className="bg-[#E4EDF9] text-[#0C1530]">
-          <div className="fg-wrap grid gap-10 py-16 lg:grid-cols-12 lg:gap-16 lg:py-24">
-            <div className="lg:col-span-5">
-              <img
-                src="/landing/voice.webp"
-                width={800}
-                height={1071}
-                loading="lazy"
-                alt="A microphone in front of a grand piano in a recording room"
-                className="h-72 w-full object-cover sm:h-96 lg:h-full lg:max-h-[46rem]"
-              />
-            </div>
-            <div className="lg:col-span-7">
-              <h2 className="fg-poster text-[clamp(2rem,3.6vw,3.1rem)] leading-[1.06]">
-                From the first line to the finished song
-              </h2>
-              <dl className="mt-8">
-                {STEPS.map((step) => (
-                  <div key={step.name} className="grid gap-x-8 gap-y-1 border-t border-[#0C1530]/20 py-6 sm:grid-cols-[8rem_1fr]">
-                    <dt className="fg-poster text-2xl text-[#2442A8]">{step.name}</dt>
-                    <dd className="max-w-[34rem] text-[17px] leading-relaxed text-[#26355E]">{step.text}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </div>
-        </section>
-
-        <section id="songs" className="fg-wrap py-16 lg:py-24">
-          <h2 className="fg-poster max-w-[16em] text-[clamp(2rem,3.6vw,3.1rem)] leading-[1.06] text-white">
-            Not sure where to begin? Take one of these.
-          </h2>
-          <p className="mt-4 max-w-[36rem] text-lg text-[#C9D5EC]">
-            Each one has a style and a mood ready. Play the chords, then make the song your own.
-          </p>
-          <ul className="fg-sleeves mt-10">
+          <ul ref={railRef} className="fg-rail mt-8">
             {EXPLORE_TEMPLATES.map((tpl) => {
               const playing = previewPlayingId === tpl.id;
               return (
-                <li key={tpl.id} className="flex flex-col">
+                <li key={tpl.id}>
                   <button
                     type="button"
                     onClick={() => togglePreviewAudio(tpl)}
@@ -308,16 +297,16 @@ export function LandingPage({
                     className="group relative block aspect-square w-full overflow-hidden bg-[#1B2A4E]"
                   >
                     <img src={`/landing/${tpl.id}.webp`} width={480} height={480} loading="lazy" alt="" className="h-full w-full object-cover" />
-                    <span className="absolute bottom-3 left-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#FFD67A] text-[#0C1530] group-hover:bg-white">
-                      {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
+                    <span className="absolute bottom-4 left-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#FFD67A] text-[#0C1530] group-hover:bg-white">
+                      {playing ? <Pause className="h-6 w-6 fill-current" /> : <Play className="ml-0.5 h-6 w-6 fill-current" />}
                     </span>
                     {playing && (
-                      <span className="absolute inset-x-0 bottom-0 h-1 origin-left bg-[#FFD67A]" style={{ transform: `scaleX(${previewProgress / 100})` }} />
+                      <span className="absolute inset-x-0 bottom-0 h-1.5 origin-left bg-[#FFD67A]" style={{ transform: `scaleX(${previewProgress / 100})` }} />
                     )}
                   </button>
-                  <h3 className="mt-4 text-lg font-bold text-white">{tpl.title}</h3>
-                  <p className="mt-1 text-[15px] leading-snug text-[#B9C7E4]">{tpl.description}</p>
-                  <div className="mt-auto flex flex-wrap gap-x-5 gap-y-1 pt-3 text-[15px] font-semibold text-[#FFD67A]">
+                  <h3 className="mt-4 text-xl font-bold text-white">{tpl.title}</h3>
+                  <p className="mt-1 text-[#B9C7E4]">{tpl.genre}</p>
+                  <div className="mt-2 flex flex-wrap gap-x-5 font-semibold text-[#FFD67A]">
                     <button type="button" onClick={() => handleLoadComposer(tpl)} className="fg-link">
                       Write with it
                     </button>
@@ -331,31 +320,21 @@ export function LandingPage({
           </ul>
         </section>
 
-        <section id="price" className="relative isolate">
-          <img
-            src="/landing/studio.webp"
-            width={1376}
-            height={768}
-            loading="lazy"
-            alt=""
-            className="absolute inset-0 -z-20 h-full w-full object-cover object-right"
-          />
-          <div className="absolute inset-0 -z-10 bg-[#0C1530]/75 lg:bg-transparent lg:bg-gradient-to-r lg:from-[#0C1530] lg:via-[#0C1530]/85 lg:to-[#0C1530]/20" />
-          <div className="fg-wrap py-20 lg:py-28">
-            <h2 className="fg-poster max-w-[13em] text-[clamp(2.2rem,4.6vw,4rem)] leading-[1.04] text-white">
-              Everything is free until 2 February 2027
-            </h2>
-            <div className="mt-10 grid max-w-[56rem] gap-x-16 gap-y-8 text-[17px] leading-relaxed text-[#DCE6F7] md:grid-cols-2">
-              <div>
-                <h3 className="text-xl font-bold text-white">Free, now and later</h3>
-                <p className="mt-2">3 AI songs a day, each up to 4 minutes. The full Studio, your library, and downloads.</p>
-              </div>
-              <div>
-                <h3 className="text-xl font-bold text-white">Pro Weekly, from 2 February</h3>
-                <p className="mt-2">More songs every week, each up to 10 minutes. For choir directors, producers and full releases.</p>
-              </div>
+        <section id="price" className="fg-price">
+          <img src="/landing/worship.webp" width={1500} height={1001} loading="lazy" alt="" />
+          <div className="fg-wrap relative w-full pb-12 pt-72 lg:pb-16">
+            <h2 className="fg-poster text-[clamp(2.8rem,7vw,6.5rem)] leading-[0.95] text-white">Free for everyone until 2 February</h2>
+            <div className="mt-7 grid max-w-[58rem] gap-x-14 gap-y-6 text-lg leading-snug text-white md:grid-cols-2">
+              <p>
+                <strong className="block text-xl">Free, now and later</strong>
+                3 AI songs a day, each up to 4 minutes. The full Studio, your library, and downloads.
+              </p>
+              <p>
+                <strong className="block text-xl">Pro Weekly, from 2 February 2027</strong>
+                More songs every week, each up to 10 minutes.
+              </p>
             </div>
-            <button type="button" onClick={handlePrimaryEntry} className="fg-btn mt-10">
+            <button type="button" onClick={handlePrimaryEntry} className="fg-btn mt-8">
               {startLabel}
             </button>
           </div>
@@ -392,9 +371,21 @@ export function LandingPage({
       </main>
 
       <footer className="border-t border-white/20">
-        <div className="fg-wrap flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-8 text-[15px] text-[#B9C7E4]">
-          <span className="fg-poster text-lg text-white">FrostGospel</span>
-          <span>Created by Anyi Fortune</span>
+        <div className="fg-wrap grid gap-10 py-12 text-[15px] text-[#B9C7E4] sm:grid-cols-[1fr_auto_auto] sm:gap-20">
+          <p className="fg-poster text-4xl text-white">FrostGospel</p>
+          <nav aria-label="Page links" className="flex flex-col gap-3">
+            <a href="#hear" className="hover:text-white">Hear the choir</a>
+            <a href="#make" className="hover:text-white">What you can make</a>
+            <a href="#songs" className="hover:text-white">Starter songs</a>
+            <a href="#price" className="hover:text-white">Price</a>
+          </nav>
+          <nav aria-label="Help" className="flex flex-col gap-3">
+            <a href="#questions" className="hover:text-white">Questions</a>
+            <a href="mailto:anyifortune33@gmail.com" className="hover:text-white">Contact</a>
+            <button type="button" onClick={handlePrimaryEntry} className="text-left hover:text-white">
+              {authUser ? "Open the studio" : "Sign in"}
+            </button>
+          </nav>
         </div>
       </footer>
     </div>
