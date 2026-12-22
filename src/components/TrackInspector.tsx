@@ -1,6 +1,7 @@
 import { saveBlob } from "../lib/download";
 import { MasterPanel } from "./MasterPanel";
 import { LyricVideoPanel } from "./LyricVideoPanel";
+import { SamplePanel } from "./SamplePanel";
 import {
   AudioLines,
   Copy,
@@ -37,6 +38,9 @@ interface TrackInspectorProps {
   onDelete: (track: Track) => void;
   onDownload?: (track: Track) => void;
   onOpenInStudio?: (track: Track) => void;
+  /** For Sample & Mashup. */
+  libraryTracks?: Track[];
+  onUseAsReference?: (file: File, label: string) => void;
   onEditTrack: (
     track: Track,
     payload: {
@@ -76,6 +80,8 @@ export function TrackInspector({
   onDelete,
   onDownload,
   onOpenInStudio,
+  libraryTracks,
+  onUseAsReference,
   onEditTrack,
   onRegenerateCover,
   onMasteredSaved,
@@ -356,7 +362,7 @@ export function TrackInspector({
               tab === "studio" ? "bg-[#192230] text-white" : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            Extend & Edit
+            Edit & Tools
           </button>
         </div>
 
@@ -426,6 +432,14 @@ export function TrackInspector({
           <div className="space-y-4">
             <MasterPanel track={track} onSaved={onMasteredSaved} onToast={onToast} />
             <LyricVideoPanel track={track} onToast={onToast} />
+            {onUseAsReference && (
+              <SamplePanel
+                track={track}
+                libraryTracks={libraryTracks || []}
+                onUseAsReference={onUseAsReference}
+                onToast={onToast}
+              />
+            )}
             {!track.canEdit ? (
               <div className="p-4 rounded-lg bg-[#141A24] border border-white/[0.08] space-y-3">
                 <p className="text-xs text-slate-300 leading-relaxed">

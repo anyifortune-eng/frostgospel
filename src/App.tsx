@@ -983,6 +983,21 @@ export default function App() {
     setMobileMenuOpen(false);
   };
 
+  // Sample & Mashup: a clip to preload into Create > Reference.
+  const [pendingReference, setPendingReference] = useState<File | null>(null);
+  const handleUseAsReference = (file: File, label: string) => {
+    setPendingReference(file);
+    setComposer((prev) => ({
+      ...prev,
+      mode: "reference",
+      title: prev.title || "",
+      description: prev.description || "Build a full, polished song around this sample.",
+    }));
+    setSelectedTrackId(null);
+    setNav("create");
+    showToast(`${label} is ready. Add a short description, then tap Create.`);
+  };
+
   const handleReusePrompt = (track: Track) => {
     setComposer((prev) => ({
       ...prev,
@@ -1635,6 +1650,8 @@ export default function App() {
                   onGenerateTrack={handleGenerateTrack}
                   onGenerateFromImage={handleGenerateFromImage}
                   onGenerateFromReference={handleGenerateFromReference}
+                  pendingReferenceFile={pendingReference}
+                  onPendingReferenceConsumed={() => setPendingReference(null)}
                   onResetComposer={() => {
                     setComposer(INITIAL_COMPOSER);
                     showToast("Composer reset to defaults.");
@@ -2072,6 +2089,8 @@ export default function App() {
                   onRename={(t, title) => patchTrack(t.id, { title })}
                   onReusePrompt={handleReusePrompt}
                   onOpenInStudio={handleOpenInStudio}
+                  libraryTracks={tracks}
+                  onUseAsReference={handleUseAsReference}
                   onDelete={handleDeleteTrack}
                   onDownload={handleDownloadTrack}
                   onEditTrack={handleEditTrack}

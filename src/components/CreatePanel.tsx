@@ -77,6 +77,9 @@ interface CreatePanelProps {
   onGenerateFromImage: (file: File) => Promise<void>;
   onGenerateFromReference: (file: File) => Promise<void>;
   onResetComposer?: () => void;
+  /** A clip from Sample & Mashup to put in the Reference file slot. */
+  pendingReferenceFile?: File | null;
+  onPendingReferenceConsumed?: () => void;
 }
 
 export function CreatePanel({
@@ -96,6 +99,8 @@ export function CreatePanel({
   onGenerateFromImage,
   onGenerateFromReference,
   onResetComposer,
+  pendingReferenceFile,
+  onPendingReferenceConsumed,
 }: CreatePanelProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [showDeliveryTags, setShowDeliveryTags] = useState(false);
@@ -108,6 +113,12 @@ export function CreatePanel({
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
+  useEffect(() => {
+    if (pendingReferenceFile) {
+      setAudioFile(pendingReferenceFile);
+      onPendingReferenceConsumed?.();
+    }
+  }, [pendingReferenceFile, onPendingReferenceConsumed]);
 
   const lyricsRef = useRef<HTMLTextAreaElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
