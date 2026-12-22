@@ -68,7 +68,8 @@ import type {
 } from "./types";
 
 const INITIAL_COMPOSER: ComposerState = {
-  mode: "custom",
+  // Like Suno: new users start with one simple "describe your song" box.
+  mode: "simple",
   description: "",
   title: "",
   stylePrompt:
@@ -1515,7 +1516,7 @@ export default function App() {
               )}
             </div>
 
-            {!(isVerifiedAdmin && billing.isUnlimited) && (
+            {isVerifiedAdmin && !billing.isUnlimited && (
               <button
                 type="button"
                 onClick={() => {
@@ -2128,6 +2129,42 @@ export default function App() {
         />
       )}
 
+      {/* Phone tab bar (like Suno and BandLab): the main places one tap away. */}
+      <nav
+        aria-label="Main"
+        className="lg:hidden shrink-0 grid grid-cols-5 bg-[#0B0E14] border-t border-white/[0.08] pb-[env(safe-area-inset-bottom)]"
+      >
+        {(
+          [
+            { id: "create", label: "Create", icon: Plus },
+            { id: "studio", label: "Studio", icon: Sliders },
+            { id: "explore", label: "Explore", icon: Compass },
+            { id: "library", label: "Library", icon: Library },
+            { id: "community", label: "Community", icon: Users },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = nav === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setNav(item.id);
+                setMobileMenuOpen(false);
+              }}
+              aria-current={active ? "page" : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium ${
+                active ? "text-[#7DD3FC]" : "text-slate-400"
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
+
       {/* Non-blocking Toast Feedback */}
       {toastOverlay}
 
@@ -2149,6 +2186,7 @@ export default function App() {
       )}
 
       <LaunchReminder
+        ready={tracks.length > 0}
         paymentsOpen={billing.paymentsOpen !== false}
         daysLeft={billing.daysUntilPayments}
         onSeeDetails={() => setShowBillingModal(true)}

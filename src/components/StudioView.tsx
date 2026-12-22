@@ -2318,7 +2318,7 @@ export function StudioView({
           {/* TIMELINE ARRANGEMENT WINDOW */}
           <div className="flex-1 min-h-0 flex overflow-hidden">
             {tracks.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-5">
+              <div className="flex-1 flex flex-col items-center justify-start sm:justify-center p-4 sm:p-6 text-center space-y-5 overflow-y-auto">
                 <div className="max-w-lg space-y-2">
                   <h1 className="text-2xl font-display font-semibold text-white">
                     What do you want to add?

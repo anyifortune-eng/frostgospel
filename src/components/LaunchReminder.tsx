@@ -9,10 +9,13 @@ export function LaunchReminder({
   paymentsOpen,
   daysLeft,
   onSeeDetails,
+  ready,
 }: {
   paymentsOpen: boolean;
   daysLeft?: number;
   onSeeDetails: () => void;
+  /** Only show once the person has made something, so it never blocks a first visit. */
+  ready?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
 
@@ -23,11 +26,11 @@ export function LaunchReminder({
     } catch {
       /* private mode: show it, it just won't be remembered */
     }
-    if (shouldShowDailyReminder(last, new Date(), paymentsOpen)) {
+    if (ready !== false && shouldShowDailyReminder(last, new Date(), paymentsOpen)) {
       const t = window.setTimeout(() => setVisible(true), 2500);
       return () => window.clearTimeout(t);
     }
-  }, [paymentsOpen]);
+  }, [paymentsOpen, ready]);
 
   const dismiss = () => {
     setVisible(false);
@@ -42,7 +45,7 @@ export function LaunchReminder({
   return (
     <aside
       role="status"
-      className="fixed z-40 bottom-4 right-4 left-4 sm:left-auto sm:w-80 rounded-xl bg-[#0F131B] border border-[#7DD3FC]/30 shadow-2xl p-4"
+      className="fixed z-40 bottom-36 right-4 left-4 sm:bottom-4 sm:left-auto sm:w-80 rounded-xl bg-[#0F131B] border border-[#7DD3FC]/30 shadow-2xl p-4"
     >
       <button type="button" onClick={dismiss} aria-label="Dismiss reminder" className="absolute top-2 right-2 p-1.5 text-slate-500 hover:text-white">
         <X className="w-3.5 h-3.5" />

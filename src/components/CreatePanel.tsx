@@ -305,12 +305,12 @@ export function CreatePanel({
 
   const modeSummary =
     composer.mode === "simple"
-      ? "Describe a vibe or story — FrostGospel writes lyrics & music."
+      ? "Just describe your song. FrostGospel writes the words and the music."
       : composer.mode === "custom"
-      ? "Direct structure tags, lyrics, vocal style, and mix controls."
+      ? "Write your own lyrics and choose the style, voice and length."
       : composer.mode === "image"
-      ? "Upload any image to compose an original soundtrack."
-      : "Upload a pure instrumental stem to build a band around it.";
+      ? "Turn a photo into an original piece of music."
+      : "Upload some music (no singing) and build a full song around it.";
 
   const activeWorkspaceName =
     workspaces.find((w) => w.id === composer.workspaceId)?.name || "Main Studio";
@@ -373,7 +373,8 @@ export function CreatePanel({
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Free Synth
+                <span className="block">Free</span>
+                <span className="block text-[9px] font-normal opacity-70">instant music</span>
               </button>
               <button
                 type="button"
@@ -385,7 +386,8 @@ export function CreatePanel({
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Lyria 4
+                <span className="block">Lyria 4</span>
+                <span className="block text-[9px] font-normal opacity-70">best + vocals</span>
               </button>
               <button
                 type="button"
@@ -397,7 +399,8 @@ export function CreatePanel({
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                30s Clip
+                <span className="block">Quick idea</span>
+                <span className="block text-[9px] font-normal opacity-70">30-second clip</span>
               </button>
             </div>
             {onResetComposer && (
@@ -993,7 +996,7 @@ export function CreatePanel({
 
             {composer.model === "lyria-3-clip-preview" ? (
               <p className="text-[11px] text-slate-500">
-                Fixed 0:30 preview length when using the 30s Clip engine. Switch to Free Synth or Lyria 4 to set custom minutes and seconds.
+                "Quick idea" always makes a 30-second clip. Choose Free or Lyria 4 to pick a longer length.
               </p>
             ) : (
               <>
@@ -1349,7 +1352,7 @@ export function CreatePanel({
       </div>
 
       {/* Sticky Bottom Generate Button */}
-      <div className="p-4 border-t border-white/[0.08] bg-[#0E1219] shrink-0">
+      <div className="p-4 border-t border-white/[0.08] bg-[#0E1219] shrink-0 sticky bottom-0 z-20 lg:static">
         <button
           type="submit"
           disabled={isGenerating}
