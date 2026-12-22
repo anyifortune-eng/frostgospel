@@ -1,22 +1,9 @@
-import {
-  ArrowRight,
-  ChevronDown,
-  Mail,
-  Music2,
-  Pause,
-  Play,
-  Sliders,
-  Volume2,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pause, Play, Plus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { EXPLORE_TEMPLATES } from "../data/presets";
 import type { ExploreTemplate } from "../types";
-
-const HERO_STUDIO_IMG =
-  "/src/assets/images/landing_hero_studio_1797820626688.jpg";
-const PRODUCER_DESK_IMG =
-  "/src/assets/images/landing_producer_desk_1797820627081.jpg";
+import { ChoirWindows } from "./ChoirWindows";
 
 interface LandingPageProps {
   authUser: User | null;
@@ -27,95 +14,71 @@ interface LandingPageProps {
   onOpenTemplateInStudio?: (tpl: ExploreTemplate) => void;
 }
 
-interface DemoLane {
-  id: string;
-  label: string;
-  color: string;
-  pattern: number[];
-}
-
-const STUDIO_DEMO_PRESETS: Record<
-  string,
-  { name: string; bpm: number; lanes: DemoLane[] }
-> = {
-  choir: {
-    name: "Cathedral Choir",
-    bpm: 82,
-    lanes: [
-      { id: "vox", label: "Lead Vocal", color: "#7DD3FC", pattern: [0.4, 0.85, 0.95, 0.7, 0.9, 0.6, 0.8, 0.95] },
-      { id: "organ", label: "Hammond B3", color: "#FBBF24", pattern: [0.75, 0.8, 0.85, 0.9, 0.7, 0.85, 0.9, 0.75] },
-      { id: "piano", label: "Felt Piano", color: "#34D399", pattern: [0.65, 0.55, 0.7, 0.8, 0.6, 0.75, 0.65, 0.5] },
-      { id: "drums", label: "Live Drums", color: "#F472B6", pattern: [0.9, 0.45, 0.85, 0.55, 0.95, 0.4, 0.85, 0.6] },
-    ],
-  },
-  afro: {
-    name: "Afro-Worship",
-    bpm: 106,
-    lanes: [
-      { id: "vox", label: "Choir Hook", color: "#7DD3FC", pattern: [0.8, 0.65, 0.95, 0.85, 0.7, 0.9, 0.85, 0.6] },
-      { id: "guitar", label: "Clean Guitar", color: "#34D399", pattern: [0.7, 0.9, 0.5, 0.85, 0.75, 0.9, 0.55, 0.8] },
-      { id: "bass", label: "Warm Bass", color: "#FBBF24", pattern: [0.85, 0.75, 0.9, 0.7, 0.85, 0.8, 0.95, 0.7] },
-      { id: "drums", label: "Percussion", color: "#F472B6", pattern: [0.95, 0.8, 0.9, 0.85, 0.95, 0.75, 0.9, 0.85] },
-    ],
-  },
-  acoustic: {
-    name: "Acoustic Strip",
-    bpm: 76,
-    lanes: [
-      { id: "vox", label: "Intimate Vocal", color: "#7DD3FC", pattern: [0.7, 0.85, 0.6, 0.75, 0.9, 0.65, 0.8, 0.55] },
-      { id: "guitar", label: "Steel Guitar", color: "#34D399", pattern: [0.8, 0.7, 0.85, 0.65, 0.8, 0.7, 0.75, 0.6] },
-      { id: "cello", label: "Solo Cello", color: "#FBBF24", pattern: [0.5, 0.65, 0.8, 0.9, 0.75, 0.85, 0.7, 0.5] },
-      { id: "room", label: "Room Ambience", color: "#94A3B8", pattern: [0.35, 0.4, 0.45, 0.4, 0.35, 0.4, 0.35, 0.3] },
-    ],
-  },
-};
-
 const FAQ_ITEMS = [
   {
-    q: "Do I need DAW or music theory experience to start?",
-    a: "No. You can type a simple song idea or paste lyrics in the Song Composer, or open the Multitrack Studio and let the built-in Studio Assistant create instrument lanes and starting stems for you.",
+    q: "Do I need to know music or studio software?",
+    a: "No. Type a song idea or paste your lyrics and FrostGospel makes the song. When you want more control, open the Studio and change one part at a time.",
   },
   {
-    q: "How long can generated songs be?",
-    a: "Free Daily accounts can set exact minutes and seconds up to 4:00 per track. Pro Weekly members and verified admins can compose tracks up to 10:00 long.",
+    q: "How long can a song be?",
+    a: "Up to 4 minutes on a free account. Pro Weekly, which opens on 2 February 2027, goes up to 10 minutes.",
   },
   {
-    q: "Can I edit or layer my own vocals and stems?",
-    a: "Yes. Any track can be opened inside the Multitrack Studio timeline, where you can record live microphone takes, import audio files, adjust lane volume and pan, and save your final mix back to your library.",
+    q: "Can I sing on my own songs?",
+    a: "Yes. Open any song in the Studio, record with your microphone or bring in an audio file, set the volume of each part, and save the mix to your library.",
   },
   {
-    q: "What audio formats are supported for download?",
-    a: "Every finished track and studio mix in your Library can be exported cleanly in MP3 or lossless WAV directly from your browser.",
+    q: "What can I download?",
+    a: "Finished songs and Studio mixes download as MP3, or as WAV for full quality.",
+  },
+];
+
+const STEPS = [
+  {
+    name: "Write",
+    text: "Type an idea or paste your own lyrics. Pick a sound such as gospel, Nigerian gospel, afro or soul, set the length, and get a full song.",
+  },
+  {
+    name: "Sing",
+    text: "Record with your phone or computer. Tune your voice, clean out the noise, and turn one voice into a duet, a trio or a small choir.",
+  },
+  {
+    name: "Play",
+    text: "Add keys, chords and drums on their own tracks, with a talking drum, highlife bell and log drum in the sound library.",
+  },
+  {
+    name: "Finish",
+    text: "Master the mix, make a cover and a lyric video, then download the song or share it with the FrostGospel community.",
   },
 ];
 
 // Frequency chords (Hz) tailored to each showcase template's harmonic character
 const CHORD_MAP: Record<string, number[][]> = {
-  "tpl-frost-cathedral": [
+  "frost-gospel-rise": [
     [261.63, 329.63, 392.0, 493.88],
     [220.0, 261.63, 329.63, 392.0],
     [174.61, 220.0, 261.63, 349.23],
     [196.0, 246.94, 293.66, 392.0],
   ],
-  "tpl-silver-rhodes": [
+  "midnight-neosoul": [
     [220.0, 261.63, 329.63, 392.0],
     [196.0, 246.94, 293.66, 349.23],
     [174.61, 220.0, 261.63, 329.63],
     [164.81, 196.0, 246.94, 293.66],
   ],
-  "tpl-skylight-elegy": [
+  "cinematic-glory": [
     [196.0, 233.08, 293.66, 392.0],
     [174.61, 207.65, 261.63, 349.23],
     [155.56, 196.0, 233.08, 311.13],
     [146.83, 196.0, 246.94, 293.66],
   ],
-  "tpl-signal-monitor": [
+  "analog-worship": [
     [164.81, 246.94, 329.63, 493.88],
     [146.83, 220.0, 293.66, 440.0],
     [130.81, 196.0, 261.63, 392.0],
     [146.83, 220.0, 293.66, 440.0],
   ],
-  "tpl-pine-window": [
+  "arctic-acoustic": [
     [196.0, 246.94, 293.66, 392.0],
     [164.81, 246.94, 329.63, 392.0],
     [130.81, 196.0, 261.63, 329.63],
@@ -123,47 +86,18 @@ const CHORD_MAP: Record<string, number[][]> = {
   ],
 };
 
-function excerptLyrics(lyrics: string): string {
-  const lines = lyrics
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !l.startsWith("["))
-    .slice(0, 4);
-  return lines.join(" / ");
-}
-
 export function LandingPage({
   authUser,
   onGoSignIn,
-  onContinueAsGuest,
   onEnterStudioDirect,
   onOpenTemplateInComposer,
   onOpenTemplateInStudio,
 }: LandingPageProps) {
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
-  const [deskImgFailed, setDeskImgFailed] = useState(false);
-  const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
-  const [selectedTplId, setSelectedTplId] = useState<string>(EXPLORE_TEMPLATES[0].id);
-
-  // Interactive Web Audio preview state
   const [previewPlayingId, setPreviewPlayingId] = useState<string | null>(null);
   const [previewProgress, setPreviewProgress] = useState(0);
   const previewTimerRef = useRef<number | null>(null);
   const previewProgressRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-
-  // Interactive Mini-Studio preset & lane state
-  const [studioPresetKey, setStudioPresetKey] = useState<"choir" | "afro" | "acoustic">("choir");
-  const [mutedLanes, setMutedLanes] = useState<Record<string, boolean>>({});
-  const [soloLane, setSoloLane] = useState<string | null>(null);
-
-  // FAQ open index
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
-
-  const selectedTemplate = useMemo(
-    () => EXPLORE_TEMPLATES.find((t) => t.id === selectedTplId) || EXPLORE_TEMPLATES[0],
-    [selectedTplId]
-  );
 
   const stopPreviewAudio = useCallback(() => {
     if (previewTimerRef.current !== null) {
@@ -202,7 +136,7 @@ export function LandingPage({
       const ctx = new AudioCtx();
       audioCtxRef.current = ctx;
 
-      const chords = CHORD_MAP[tpl.id] || CHORD_MAP["tpl-frost-cathedral"];
+      const chords = CHORD_MAP[tpl.id] || CHORD_MAP["frost-gospel-rise"];
       const stepSec = (60 / Math.max(65, tpl.bpm)) * 2;
       const totalSec = stepSec * chords.length;
       const isSynth = tpl.genre === "Synthwave";
@@ -285,745 +219,182 @@ export function LandingPage({
     }
   };
 
-  const activeStudioPreset = STUDIO_DEMO_PRESETS[studioPresetKey];
+  const startLabel = authUser ? "Open the studio" : "Start free";
 
   return (
-    <div className="min-h-screen w-full bg-[#0A0D12] text-[#E6ECF5] overflow-x-hidden">
-      {/* Three-Zone Top Bar */}
-      <header className="sticky top-0 z-40 bg-[#0A0D12]/90 backdrop-blur-md border-b border-white/[0.07]">
-        <div className="max-w-7xl mx-auto h-16 px-5 sm:px-8 flex items-center justify-between gap-8">
-          <a
-            href="#top"
-            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-          >
+    <div className="fg-landing min-h-screen w-full overflow-x-hidden">
+      <header className="sticky top-0 z-40 bg-[#0C1530]/95">
+        <div className="fg-wrap flex h-16 items-center justify-between gap-6">
+          <a href="#top" className="fg-poster text-[1.35rem] text-white">
             FrostGospel
           </a>
-
-          <nav
-            aria-label="Landing navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-400"
-          >
-            <a
-              href="#showcase"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Showcase
-            </a>
-            <a
-              href="#studio"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Studio
-            </a>
-            <a
-              href="#plans"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Plans
-            </a>
-            <a
-              href="#credits"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Credits
-            </a>
+          <nav aria-label="Page sections" className="hidden items-center gap-8 text-[15px] text-[#B9C7E4] md:flex">
+            <a href="#make" className="hover:text-white">What you can make</a>
+            <a href="#songs" className="hover:text-white">Starter songs</a>
+            <a href="#price" className="hover:text-white">Price</a>
+            <a href="#questions" className="hover:text-white">Questions</a>
           </nav>
-
-          <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              onClick={handlePrimaryEntry}
-              className="px-4 py-2 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-            >
-              {authUser ? "Open Studio" : "Sign in"}
-            </button>
-          </div>
+          <button type="button" onClick={handlePrimaryEntry} className="fg-btn-quiet">
+            {authUser ? "Open the studio" : "Sign in"}
+          </button>
         </div>
       </header>
 
       <main id="top">
-        {/* Hero Section */}
-        <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-12 pb-16 lg:pt-20 lg:pb-24 space-y-10 lg:space-y-14">
-          <div className="max-w-3xl space-y-5">
-            <h1 className="font-display text-[clamp(2.25rem,4.4vw,3.75rem)] font-bold tracking-tight text-white leading-[1.08] [text-wrap:balance]">
-              Write, arrange, and master full songs in one studio.
+        <section className="fg-wrap grid gap-x-12 gap-y-9 pb-16 pt-8 lg:grid-cols-12 lg:items-center lg:pb-24 lg:pt-12">
+          <div className="lg:col-span-5">
+            <h1 className="fg-poster text-[clamp(2.7rem,5.3vw,4.6rem)] leading-[1.02] text-white">
+              Bring one voice. Leave with a choir.
             </h1>
-            <p className="text-base sm:text-lg text-slate-400 leading-relaxed max-w-2xl">
-              FrostGospel pairs lyrical songwriting with a simplified multitrack studio so you can shape choir harmonies, layer live takes, and export lossless masters up to 10 minutes long.
+            <p className="mt-6 max-w-[34rem] text-lg leading-relaxed text-[#C9D5EC]">
+              FrostGospel is a gospel music studio that opens in your browser. Write a song, sing it, add the harmony, keys and drums, then download it.
             </p>
-            <div className="pt-2 flex flex-wrap items-center gap-5">
-              <button
-                type="button"
-                onClick={handlePrimaryEntry}
-                className="px-5 py-3 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-              >
-                <span>{authUser ? "Enter your workspace" : "Start creating"}</span>
-                <ArrowRight className="w-4 h-4" />
+            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
+              <button type="button" onClick={handlePrimaryEntry} className="fg-btn">
+                {startLabel}
               </button>
-              <a
-                href="#showcase"
-                className="text-sm font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
-              >
-                Hear starter grooves
-              </a>
+              <p className="text-[15px] text-[#B9C7E4]">Free for everyone until 2 February 2027</p>
             </div>
           </div>
+          <div className="lg:col-span-7">
+            <ChoirWindows silence={previewPlayingId !== null} />
+          </div>
+        </section>
 
-          {/* 16:9 Studio Visual */}
-          <div className="relative rounded-2xl overflow-hidden border border-white/[0.08] bg-[#0F131B] aspect-[16/9]">
-            {!heroImgFailed ? (
+        <section id="make" className="bg-[#E4EDF9] text-[#0C1530]">
+          <div className="fg-wrap grid gap-10 py-16 lg:grid-cols-12 lg:gap-16 lg:py-24">
+            <div className="lg:col-span-5">
               <img
-                src={HERO_STUDIO_IMG}
-                alt="FrostGospel control room with mixing console and grand piano booth"
-                referrerPolicy="no-referrer"
-                onError={() => setHeroImgFailed(true)}
-                className="w-full h-full object-cover object-center"
+                src="/landing/voice.webp"
+                width={800}
+                height={1071}
+                loading="lazy"
+                alt="A microphone in front of a grand piano in a recording room"
+                className="h-72 w-full object-cover sm:h-96 lg:h-full lg:max-h-[46rem]"
               />
-            ) : (
-              <div
-                className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#121A26] to-[#0A0D12]"
-                aria-hidden="true"
-              >
-                <Music2 className="w-16 h-16 text-[#7DD3FC]/40" />
-              </div>
-            )}
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A0D12]/65 via-transparent to-transparent" />
+            </div>
+            <div className="lg:col-span-7">
+              <h2 className="fg-poster text-[clamp(2rem,3.6vw,3.1rem)] leading-[1.06]">
+                From the first line to the finished song
+              </h2>
+              <dl className="mt-8">
+                {STEPS.map((step) => (
+                  <div key={step.name} className="grid gap-x-8 gap-y-1 border-t border-[#0C1530]/20 py-6 sm:grid-cols-[8rem_1fr]">
+                    <dt className="fg-poster text-2xl text-[#2442A8]">{step.name}</dt>
+                    <dd className="max-w-[34rem] text-[17px] leading-relaxed text-[#26355E]">{step.text}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           </div>
         </section>
 
-        {/* Interactive Starter Blueprints & Live Chord Preview */}
-        <section
-          id="showcase"
-          className="max-w-7xl mx-auto px-5 sm:px-8 py-16 lg:py-24 border-t border-white/[0.07] space-y-10"
-        >
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-medium text-[#7DD3FC]">Interactive showcase</p>
-              <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
-                Preview starter grooves before you sign in.
-              </h2>
-            </div>
-            <p className="text-xs text-slate-400 max-w-sm">
-              Select a blueprint to audition its chord feel live in your browser or launch straight into editing it.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            {/* Blueprint Selector List */}
-            <div className="lg:col-span-5 flex flex-col gap-2">
-              {EXPLORE_TEMPLATES.map((tpl) => {
-                const active = tpl.id === selectedTemplate.id;
-                const isThisPlaying = previewPlayingId === tpl.id;
-                return (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedTplId(tpl.id);
-                      if (previewPlayingId && previewPlayingId !== tpl.id) {
-                        togglePreviewAudio(tpl);
-                      }
-                    }}
-                    className={`w-full text-left p-3.5 rounded-xl border transition-colors flex items-center gap-3.5 ${
-                      active
-                        ? "bg-[#121925] border-[#7DD3FC]/45"
-                        : "bg-[#0F131B] border-white/[0.07] hover:border-white/[0.16]"
-                    }`}
-                  >
-                    <div className="h-12 w-12 rounded-lg overflow-hidden shrink-0 bg-[#161E2B] flex items-center justify-center">
-                      {!failedCovers[tpl.id] ? (
-                        <img
-                          src={tpl.coverUrl}
-                          alt={tpl.title}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setFailedCovers((prev) => ({ ...prev, [tpl.id]: true }))
-                          }
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <Music2 className="w-5 h-5 text-[#7DD3FC]" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-white truncate">{tpl.title}</p>
-                      <p className="text-xs text-slate-400 truncate mt-0.5">
-                        {tpl.genre} · {tpl.mood} ·{" "}
-                        <span className="font-mono tabular-nums">{tpl.bpm} BPM</span>
-                      </p>
-                    </div>
-                    {isThisPlaying && (
-                      <Volume2 className="w-4 h-4 text-[#7DD3FC] shrink-0" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Selected Blueprint Stage */}
-            <div className="lg:col-span-7 rounded-2xl bg-[#0F131B] border border-white/[0.08] p-6 sm:p-8 flex flex-col justify-between gap-6">
-              <div className="space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-                  <div className="h-24 w-24 rounded-xl overflow-hidden shrink-0 bg-[#161E2B] border border-white/[0.08] flex items-center justify-center">
-                    {!failedCovers[selectedTemplate.id] ? (
-                      <img
-                        src={selectedTemplate.coverUrl}
-                        alt={selectedTemplate.title}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedCovers((prev) => ({
-                            ...prev,
-                            [selectedTemplate.id]: true,
-                          }))
-                        }
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Music2 className="w-8 h-8 text-[#7DD3FC]" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <p className="text-xs text-[#7DD3FC]">
-                      {selectedTemplate.genre} · {selectedTemplate.mood} ·{" "}
-                      <span className="font-mono tabular-nums">
-                        {selectedTemplate.bpm} BPM
-                      </span>
-                    </p>
-                    <h3 className="font-display text-2xl font-bold text-white">
-                      {selectedTemplate.title}
-                    </h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      {selectedTemplate.description}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Live Chord Audition Bar */}
-                <div className="rounded-xl bg-[#090C11] border border-white/[0.07] p-4 flex items-center gap-4">
+        <section id="songs" className="fg-wrap py-16 lg:py-24">
+          <h2 className="fg-poster max-w-[16em] text-[clamp(2rem,3.6vw,3.1rem)] leading-[1.06] text-white">
+            Not sure where to begin? Take one of these.
+          </h2>
+          <p className="mt-4 max-w-[36rem] text-lg text-[#C9D5EC]">
+            Each one has a style and a mood ready. Play the chords, then make the song your own.
+          </p>
+          <ul className="fg-sleeves mt-10">
+            {EXPLORE_TEMPLATES.map((tpl) => {
+              const playing = previewPlayingId === tpl.id;
+              return (
+                <li key={tpl.id} className="flex flex-col">
                   <button
                     type="button"
-                    onClick={() => togglePreviewAudio(selectedTemplate)}
-                    aria-label={
-                      previewPlayingId === selectedTemplate.id
-                        ? "Stop sound preview"
-                        : "Play sound preview"
-                    }
-                    className="h-10 w-10 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] flex items-center justify-center shrink-0 transition-colors"
+                    onClick={() => togglePreviewAudio(tpl)}
+                    aria-label={playing ? `Stop ${tpl.title}` : `Play the chords of ${tpl.title}`}
+                    className="group relative block aspect-square w-full overflow-hidden bg-[#1B2A4E]"
                   >
-                    {previewPlayingId === selectedTemplate.id ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    <img src={`/landing/${tpl.id}.webp`} width={480} height={480} loading="lazy" alt="" className="h-full w-full object-cover" />
+                    <span className="absolute bottom-3 left-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#FFD67A] text-[#0C1530] group-hover:bg-white">
+                      {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
+                    </span>
+                    {playing && (
+                      <span className="absolute inset-x-0 bottom-0 h-1 origin-left bg-[#FFD67A]" style={{ transform: `scaleX(${previewProgress / 100})` }} />
                     )}
                   </button>
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-white">
-                        {previewPlayingId === selectedTemplate.id
-                          ? "Playing progression preview..."
-                          : "Audition chord progression"}
-                      </span>
-                      <span className="font-mono tabular-nums text-slate-500">
-                        {selectedTemplate.bpm} BPM
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-                      <div
-                        className="h-full bg-[#7DD3FC] transition-all duration-75"
-                        style={{
-                          width: `${
-                            previewPlayingId === selectedTemplate.id ? previewProgress : 0
-                          }%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Style & Lyric Excerpt */}
-                <div className="space-y-3 pt-1">
-                  <div>
-                    <p className="text-[11px] font-medium text-slate-500">Arrangement prompt</p>
-                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                      {selectedTemplate.stylePrompt}
-                    </p>
-                  </div>
-                  {!selectedTemplate.instrumental && (
-                    <div className="pt-2 border-t border-white/[0.06]">
-                      <p className="text-[11px] font-medium text-slate-500">Lyric excerpt</p>
-                      <p className="text-xs italic text-slate-400 mt-1 leading-relaxed">
-                        {excerptLyrics(selectedTemplate.lyrics)}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-white/[0.07] flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleLoadComposer(selectedTemplate)}
-                  className="px-4 py-2.5 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-                >
-                  <span>Load in Song Composer</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleLoadStudio(selectedTemplate)}
-                  className="px-4 py-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-medium text-slate-100 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-                >
-                  <Sliders className="w-3.5 h-3.5 text-[#7DD3FC]" />
-                  <span>Open in Multitrack Studio</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Capabilities Asymmetric Grid + Interactive Studio Lanes */}
-        <section
-          id="studio"
-          className="max-w-7xl mx-auto px-5 sm:px-8 py-16 lg:py-24 border-t border-white/[0.07] space-y-10"
-        >
-          <div className="max-w-2xl space-y-2">
-            <p className="text-xs font-medium text-[#7DD3FC]">Production workflow</p>
-            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
-              Built for songwriting and multitrack control.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            {/* Card 1 */}
-            <div className="lg:col-span-6 rounded-2xl bg-[#0F131B] border border-white/[0.08] overflow-hidden flex flex-col justify-between">
-              <div className="p-6 sm:p-8 space-y-2.5">
-                <p className="text-xs font-mono tabular-nums text-[#7DD3FC]">01. Song Composer</p>
-                <h3 className="font-display text-xl font-semibold text-white">
-                  Prompt vocals, instrumentation, and exact song length
-                </h3>
-                <p className="text-sm text-slate-400 leading-relaxed">
-                  Write structured verse, chorus, and choir bridge lyrics, specify instruments and tempo, and dial in exact minutes and seconds.
-                </p>
-              </div>
-              <div className="relative aspect-[16/9] border-t border-white/[0.07] bg-[#0B0F17]">
-                {!deskImgFailed ? (
-                  <img
-                    src={PRODUCER_DESK_IMG}
-                    alt="Music producer desk with MIDI keyboard, studio monitors, and audio interface"
-                    referrerPolicy="no-referrer"
-                    onError={() => setDeskImgFailed(true)}
-                    className="w-full h-full object-cover object-center"
-                  />
-                ) : (
-                  <div
-                    className="w-full h-full flex items-center justify-center"
-                    aria-hidden="true"
-                  >
-                    <Music2 className="w-12 h-12 text-[#7DD3FC]/35" />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Card 2: Interactive Mini Studio Mockup */}
-            <div className="lg:col-span-6 rounded-2xl bg-[#0F131B] border border-white/[0.08] p-6 sm:p-8 flex flex-col justify-between gap-5">
-              <div className="space-y-2.5">
-                <p className="text-xs font-mono tabular-nums text-[#7DD3FC]">02. Multitrack Studio</p>
-                <h3 className="font-display text-xl font-semibold text-white">
-                  Arrange stems manually or scaffold them with the assistant
-                </h3>
-                <p className="text-sm text-slate-400 leading-relaxed">
-                  Toggle stems below to preview how FrostGospel keeps multitrack layering uncluttered.
-                </p>
-              </div>
-
-              {/* Interactive Mini Timeline */}
-              <div className="rounded-xl bg-[#090C11] border border-white/[0.07] p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
-                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0F131B] border border-white/[0.06]">
-                    {(["choir", "afro", "acoustic"] as const).map((key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => {
-                          setStudioPresetKey(key);
-                          setMutedLanes({});
-                          setSoloLane(null);
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
-                          studioPresetKey === key
-                            ? "bg-[#192230] text-white"
-                            : "text-slate-400 hover:text-slate-200"
-                        }`}
-                      >
-                        {STUDIO_DEMO_PRESETS[key].name}
-                      </button>
-                    ))}
-                  </div>
-                  <span className="font-mono tabular-nums text-[11px] text-slate-500">
-                    {activeStudioPreset.bpm} BPM
-                  </span>
-                </div>
-
-                <div className="space-y-2">
-                  {activeStudioPreset.lanes.map((lane) => {
-                    const isMuted =
-                      Boolean(mutedLanes[lane.id]) ||
-                      (soloLane !== null && soloLane !== lane.id);
-                    const isSolo = soloLane === lane.id;
-                    return (
-                      <div
-                        key={lane.id}
-                        className={`flex items-center gap-3 p-2 rounded-lg bg-[#0E131B] transition-opacity ${
-                          isMuted ? "opacity-40" : "opacity-100"
-                        }`}
-                      >
-                        <div className="w-28 shrink-0 flex items-center justify-between gap-1.5">
-                          <span className="text-[11px] font-medium text-slate-200 truncate">
-                            {lane.label}
-                          </span>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setMutedLanes((prev) => ({
-                                  ...prev,
-                                  [lane.id]: !prev[lane.id],
-                                }))
-                              }
-                              aria-label={`Mute ${lane.label}`}
-                              className={`h-5 w-5 rounded text-[10px] font-mono font-semibold transition-colors ${
-                                mutedLanes[lane.id]
-                                  ? "bg-rose-500/25 text-rose-200"
-                                  : "bg-white/[0.06] text-slate-400 hover:text-white"
-                              }`}
-                            >
-                              M
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSoloLane((prev) => (prev === lane.id ? null : lane.id))
-                              }
-                              aria-label={`Solo ${lane.label}`}
-                              className={`h-5 w-5 rounded text-[10px] font-mono font-semibold transition-colors ${
-                                isSolo
-                                  ? "bg-[#7DD3FC] text-[#0A0D12]"
-                                  : "bg-white/[0.06] text-slate-400 hover:text-white"
-                              }`}
-                            >
-                              S
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex-1 flex items-center gap-1 h-6">
-                          {lane.pattern.map((val, barIdx) => (
-                            <div
-                              key={barIdx}
-                              className="flex-1 rounded-sm transition-all"
-                              style={{
-                                height: `${Math.round(val * 100)}%`,
-                                backgroundColor: lane.color,
-                                opacity: isMuted ? 0.35 : 0.78,
-                              }}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs text-slate-400">
-                  Live microphone recording, pan, gain & assistant setup
-                </span>
-                <button
-                  type="button"
-                  onClick={handlePrimaryEntry}
-                  className="text-xs font-semibold text-[#7DD3FC] hover:text-[#BAE6FD] inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <span>Open Studio</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Card 3 */}
-            <div className="lg:col-span-5 rounded-2xl bg-[#0F131B] border border-white/[0.08] p-6 sm:p-8 flex flex-col justify-between gap-4">
-              <div className="space-y-2.5">
-                <p className="text-xs font-mono tabular-nums text-[#7DD3FC]">03. Extended Duration</p>
-                <h3 className="font-display text-xl font-semibold text-white">
-                  Minutes and seconds up to 10:00
-                </h3>
-                <p className="text-sm text-slate-400 leading-relaxed">
-                  Type or select exact durations: up to 4:00 on Free Daily and up to 10:00 for Pro Weekly creators and verified admins.
-                </p>
-              </div>
-            </div>
-
-            {/* Card 4 */}
-            <div className="lg:col-span-7 rounded-2xl bg-[#0F131B] border border-white/[0.08] p-6 sm:p-8 flex flex-col justify-between gap-4">
-              <div className="space-y-2.5">
-                <p className="text-xs font-mono tabular-nums text-[#7DD3FC]">04. Workspaces & Export</p>
-                <h3 className="font-display text-xl font-semibold text-white">
-                  Keep albums organized and download clean masters
-                </h3>
-                <p className="text-sm text-slate-400 leading-relaxed">
-                  Sort projects by worship service, EP, or client folder, inspect track artwork and lyrics, and download WAV or MP3 renders directly.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Concrete Specifications Strip */}
-        <section
-          id="formats"
-          className="max-w-7xl mx-auto px-5 sm:px-8 py-14 border-t border-white/[0.07]"
-        >
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-8">
-            <div className="space-y-1">
-              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">3 / day</p>
-              <p className="text-xs text-slate-400">Free daily generations with instant audio playback</p>
-            </div>
-            <div className="space-y-1">
-              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">10:00</p>
-              <p className="text-xs text-slate-400">Maximum track length for Pro Weekly & Admin</p>
-            </div>
-            <div className="space-y-1">
-              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">WAV / MP3</p>
-              <p className="text-xs text-slate-400">Lossless studio exports alongside compact MP3</p>
-            </div>
-            <div className="space-y-1">
-              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">2 Modes</p>
-              <p className="text-xs text-slate-400">Song Composer plus full Multitrack Studio</p>
-            </div>
-          </div>
-        </section>
-
-        {/* Plans Section */}
-        <section
-          id="plans"
-          className="max-w-7xl mx-auto px-5 sm:px-8 py-16 lg:py-24 border-t border-white/[0.07] space-y-10"
-        >
-          <div className="max-w-xl space-y-2">
-            <p className="text-xs font-medium text-[#7DD3FC]">Access & plans</p>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
-              Everything is free until February 2, 2027.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="rounded-2xl bg-[#0F131B] border border-white/[0.08] p-7 flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <div className="flex items-baseline justify-between gap-4">
-                  <h3 className="font-display text-lg font-semibold text-white">Free Daily</h3>
-                  <span className="font-mono tabular-nums text-xl font-bold text-white">$0</span>
-                </div>
-                <p className="text-xs text-slate-400">For solo writers and quick song ideas</p>
-                <div className="pt-3 border-t border-white/[0.07] space-y-2 text-xs text-slate-300">
-                  <p>3 daily song generations (resets every 24 hours)</p>
-                  <p>Custom song duration up to 4:00</p>
-                  <p>Full Multitrack Studio, Setup Assistant & Library export</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handlePrimaryEntry}
-                className="w-full h-10 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-white transition-colors whitespace-nowrap"
-              >
-                {authUser ? "Open workspace" : "Start free"}
-              </button>
-            </div>
-
-            <div className="rounded-2xl bg-[#0F131B] border border-[#7DD3FC]/35 p-7 flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <div className="flex items-baseline justify-between gap-4">
-                  <h3 className="font-display text-lg font-semibold text-white">Pro Weekly</h3>
-                  <span className="font-mono tabular-nums text-sm font-bold text-[#7DD3FC]">Opens Feb 2, 2027</span>
-                </div>
-                <p className="text-xs text-slate-400">For choir directors, producers, and full releases</p>
-                <div className="pt-3 border-t border-white/[0.07] space-y-2 text-xs text-slate-300">
-                  <p className="text-[#BAE6FD]">Paid plans open February 2, 2027. Free until then.</p>
-                  <p>Expanded weekly credit allowance & promo code support</p>
-                  <p>Extended song length up to 10:00 (minutes & seconds)</p>
-                  <p>Full WAV & MP3 studio master downloads</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handlePrimaryEntry}
-                className="w-full h-10 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                {authUser ? "Open studio" : "Start free today"}
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Creator Credits & Attribution */}
-        <section
-          id="credits"
-          className="max-w-7xl mx-auto px-5 sm:px-8 py-16 lg:py-24 border-t border-white/[0.07]"
-        >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-            <div className="lg:col-span-5 space-y-4">
-              <p className="text-xs font-medium text-[#7DD3FC]">Creator & credits</p>
-              <div className="flex items-center gap-4">
-                <div className="h-14 w-14 rounded-xl bg-[#7DD3FC]/12 border border-[#7DD3FC]/30 flex items-center justify-center font-display text-lg font-bold text-[#7DD3FC] shrink-0">
-                  AF
-                </div>
-                <div>
-                  <h2 className="font-display text-2xl font-bold text-white">Anyi Fortune</h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Founder & Creator · FrostGospel
-                  </p>
-                </div>
-              </div>
-              <p className="text-sm text-slate-400 leading-relaxed">
-                FrostGospel was created and directed by Anyi Fortune to bring expressive gospel choir writing, custom song length composition, and approachable multitrack mixing together in one web studio.
-              </p>
-              <a
-                href="mailto:anyifortune33@gmail.com"
-                className="inline-flex items-center gap-2 text-xs font-medium text-[#7DD3FC] hover:text-[#BAE6FD] transition-colors"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>anyifortune33@gmail.com</span>
-              </a>
-            </div>
-
-            <div className="lg:col-span-7 divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
-              <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-                <span className="text-slate-400">Founder & Creative Direction</span>
-                <span className="font-medium text-white">Anyi Fortune</span>
-              </div>
-              <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-                <span className="text-slate-400">Studio Concept & Workflow</span>
-                <span className="font-medium text-white">
-                  Song Composer · Multitrack Timeline · Studio Assistant
-                </span>
-              </div>
-              <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-                <span className="text-slate-400">Master Audio Formats</span>
-                <span className="font-mono text-xs text-slate-200">WAV · MP3</span>
-              </div>
-              <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-                <span className="text-slate-400">Creator Contact & Inquiries</span>
-                <a
-                  href="mailto:anyifortune33@gmail.com"
-                  className="font-mono text-xs text-[#7DD3FC] hover:text-[#BAE6FD] transition-colors"
-                >
-                  anyifortune33@gmail.com
-                </a>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Concise Interactive FAQ */}
-        <section
-          id="faq"
-          className="max-w-7xl mx-auto px-5 sm:px-8 py-14 lg:py-20 border-t border-white/[0.07]"
-        >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-            <div className="lg:col-span-4 space-y-2">
-              <p className="text-xs font-medium text-[#7DD3FC]">Questions</p>
-              <h2 className="font-display text-2xl font-bold tracking-tight text-white [text-wrap:balance]">
-                Common questions
-              </h2>
-            </div>
-            <div className="lg:col-span-8 divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
-              {FAQ_ITEMS.map((item, idx) => {
-                const isOpen = openFaq === idx;
-                return (
-                  <div key={item.q}>
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaq(isOpen ? null : idx)}
-                      aria-expanded={isOpen}
-                      className="w-full py-4 flex items-center justify-between gap-4 text-left"
-                    >
-                      <span className="text-sm font-medium text-white">{item.q}</span>
-                      <ChevronDown
-                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                          isOpen ? "rotate-180 text-[#7DD3FC]" : ""
-                        }`}
-                      />
+                  <h3 className="mt-4 text-lg font-bold text-white">{tpl.title}</h3>
+                  <p className="mt-1 text-[15px] leading-snug text-[#B9C7E4]">{tpl.description}</p>
+                  <div className="mt-auto flex flex-wrap gap-x-5 gap-y-1 pt-3 text-[15px] font-semibold text-[#FFD67A]">
+                    <button type="button" onClick={() => handleLoadComposer(tpl)} className="fg-link">
+                      Write with it
                     </button>
-                    {isOpen && (
-                      <p className="pb-4 text-xs sm:text-sm text-slate-400 leading-relaxed pr-8">
-                        {item.a}
-                      </p>
-                    )}
+                    <button type="button" onClick={() => handleLoadStudio(tpl)} className="fg-link">
+                      Open in Studio
+                    </button>
                   </div>
-                );
-              })}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section id="price" className="relative isolate">
+          <img
+            src="/landing/studio.webp"
+            width={1376}
+            height={768}
+            loading="lazy"
+            alt=""
+            className="absolute inset-0 -z-20 h-full w-full object-cover object-right"
+          />
+          <div className="absolute inset-0 -z-10 bg-[#0C1530]/75 lg:bg-transparent lg:bg-gradient-to-r lg:from-[#0C1530] lg:via-[#0C1530]/85 lg:to-[#0C1530]/20" />
+          <div className="fg-wrap py-20 lg:py-28">
+            <h2 className="fg-poster max-w-[13em] text-[clamp(2.2rem,4.6vw,4rem)] leading-[1.04] text-white">
+              Everything is free until 2 February 2027
+            </h2>
+            <div className="mt-10 grid max-w-[56rem] gap-x-16 gap-y-8 text-[17px] leading-relaxed text-[#DCE6F7] md:grid-cols-2">
+              <div>
+                <h3 className="text-xl font-bold text-white">Free, now and later</h3>
+                <p className="mt-2">3 AI songs a day, each up to 4 minutes. The full Studio, your library, and downloads.</p>
+              </div>
+              <div>
+                <h3 className="text-xl font-bold text-white">Pro Weekly, from 2 February</h3>
+                <p className="mt-2">More songs every week, each up to 10 minutes. For choir directors, producers and full releases.</p>
+              </div>
             </div>
+            <button type="button" onClick={handlePrimaryEntry} className="fg-btn mt-10">
+              {startLabel}
+            </button>
           </div>
         </section>
 
-        {/* Bottom Conversion Band */}
-        <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16 lg:py-20 border-t border-white/[0.07]">
-          <div className="rounded-2xl bg-[#0F131B] border border-white/[0.08] p-8 sm:p-12 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-2 max-w-xl">
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
-                Ready to open the studio?
-              </h2>
-              <p className="text-sm text-slate-400">
-                Sign in with Google or email to enter your FrostGospel workspace.
-              </p>
+        <section id="questions" className="fg-wrap grid gap-10 py-16 lg:grid-cols-12 lg:gap-16 lg:py-24">
+          <div className="lg:col-span-7">
+            <h2 className="fg-poster text-[clamp(2rem,3.6vw,3.1rem)] leading-[1.06] text-white">Questions people ask</h2>
+            <div className="mt-8 border-b border-white/20">
+              {FAQ_ITEMS.map((item) => (
+                <details key={item.q} className="fg-faq border-t border-white/20">
+                  <summary className="flex cursor-pointer items-center justify-between gap-6 py-5 text-lg font-semibold text-white">
+                    {item.q}
+                    <Plus className="h-5 w-5 shrink-0 text-[#FFD67A]" aria-hidden="true" />
+                  </summary>
+                  <p className="max-w-[36rem] pb-6 text-[17px] leading-relaxed text-[#C9D5EC]">{item.a}</p>
+                </details>
+              ))}
             </div>
-            <button
-              type="button"
-              onClick={handlePrimaryEntry}
-              className="px-6 py-3 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
-            >
-              <span>{authUser ? "Enter workspace" : "Continue to sign in"}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+          </div>
+          <div id="credits" className="lg:col-span-5 lg:pt-2">
+            <h2 className="fg-poster text-2xl text-white">Who makes FrostGospel</h2>
+            <p className="mt-4 max-w-[30rem] text-[17px] leading-relaxed text-[#C9D5EC]">
+              Anyi Fortune founded FrostGospel and directs it, to put choir writing, songwriting and mixing in one place that anyone can open.
+            </p>
+            <p className="mt-4 text-[17px] text-[#C9D5EC]">
+              Write to him at{" "}
+              <a href="mailto:anyifortune33@gmail.com" className="fg-link font-semibold text-[#FFD67A]">
+                anyifortune33@gmail.com
+              </a>
+            </p>
           </div>
         </section>
       </main>
 
-      {/* Quiet Footer */}
-      <footer className="border-t border-white/[0.07] py-8 px-5 sm:px-8">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-display font-semibold text-slate-300">FrostGospel</span>
-            <span aria-hidden="true">·</span>
-            <span>Created by Anyi Fortune</span>
-            <span aria-hidden="true">·</span>
-            <a
-              href="mailto:anyifortune33@gmail.com"
-              className="hover:text-slate-300 transition-colors"
-            >
-              anyifortune33@gmail.com
-            </a>
-          </div>
-          <div className="flex flex-wrap items-center gap-6">
-            <a href="#showcase" className="hover:text-slate-300 transition-colors">
-              Showcase
-            </a>
-            <a href="#studio" className="hover:text-slate-300 transition-colors">
-              Studio
-            </a>
-            <a href="#plans" className="hover:text-slate-300 transition-colors">
-              Plans
-            </a>
-            <a href="#credits" className="hover:text-slate-300 transition-colors">
-              Credits
-            </a>
-            <button
-              type="button"
-              onClick={handlePrimaryEntry}
-              className="text-slate-300 hover:text-white transition-colors"
-            >
-              {authUser ? "Open Studio" : "Sign in"}
-            </button>
-          </div>
+      <footer className="border-t border-white/20">
+        <div className="fg-wrap flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-8 text-[15px] text-[#B9C7E4]">
+          <span className="fg-poster text-lg text-white">FrostGospel</span>
+          <span>Created by Anyi Fortune</span>
         </div>
       </footer>
     </div>
