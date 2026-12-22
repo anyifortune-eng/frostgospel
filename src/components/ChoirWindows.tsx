@@ -81,8 +81,14 @@ export function ChoirWindows({ silence }: { silence: boolean }) {
 
   const change = (ids: PartId[], on: boolean) => {
     try {
+      setFailed(false);
       const p = (player.current ??= new ChoirPlayer());
-      for (const id of ids) p.set(id, on).catch(() => setFailed(true));
+      for (const id of ids) {
+        p.set(id, on).catch((err) => {
+          console.warn("Choir window playback failed:", err);
+          setFailed(true);
+        });
+      }
       setSinging((prev) => (on ? [...new Set([...prev, ...ids])] : prev.filter((x) => !ids.includes(x))));
     } catch {
       setFailed(true);

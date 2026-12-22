@@ -3,6 +3,7 @@ import {
   Compass,
   Download,
   FolderKanban,
+  Heart,
   Library,
   Loader2,
   LogIn,
@@ -32,6 +33,8 @@ import { connectHf, disconnectHf, finishHf, hfToken } from "./lib/hfSignIn";
 import type { HelperAction } from "../server/assistant";
 import type { SharedSong } from "../server/claudeConnector";
 import { BillingModal } from "./components/BillingModal";
+import { DonateModal } from "./components/DonateModal";
+import { EMPTY_PUBLIC_LINKS, fetchPublicLinks, type PublicLinks } from "./lib/publicLinks";
 import { LaunchReminder } from "./components/LaunchReminder";
 import { ProComingSoon } from "./components/ProComingSoon";
 import { CreatePanel, type ComposerState } from "./components/CreatePanel";
@@ -187,6 +190,8 @@ export default function App() {
   const [lyriaOff, setLyriaOff] = useState(false);
   const [showHelper, setShowHelper] = useState(false);
   const [hfOn, setHfOn] = useState(() => hfToken() !== null);
+  const [publicLinks, setPublicLinks] = useState<PublicLinks>(EMPTY_PUBLIC_LINKS);
+  const [showDonateModal, setShowDonateModal] = useState(false);
 
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
@@ -230,6 +235,10 @@ export default function App() {
     });
     // Runs once, when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    void fetchPublicLinks().then(setPublicLinks);
   }, []);
 
   // A song sent from Claude (server/claudeConnector.ts): fill the boxes. The person presses the button themselves.
@@ -1771,6 +1780,19 @@ export default function App() {
               )}
             </div>
 
+            <button
+              type="button"
+              onClick={() => {
+                void fetchPublicLinks().then(setPublicLinks);
+                setShowDonateModal(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors"
+            >
+              <Heart className="w-3.5 h-3.5 text-rose-400" />
+              <span>Support / Donate</span>
+            </button>
+
             {isVerifiedAdmin && !billing.isUnlimited && (
               <button
                 type="button"
@@ -2481,6 +2503,10 @@ export default function App() {
         daysLeft={billing.daysUntilPayments}
         onSeeDetails={() => setShowBillingModal(true)}
       />
+
+      {showDonateModal && (
+        <DonateModal links={publicLinks} onClose={() => setShowDonateModal(false)} />
+      )}
 
       {/* Standard Google & Email Sign-In Modal */}
       <AuthModal

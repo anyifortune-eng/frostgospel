@@ -25,7 +25,7 @@ export default defineConfig(() => {
             fs.writeFileSync(guide.replace(/md$/, 'html'), guideHtml(fs.readFileSync(guide, 'utf-8')));
           }
           if (!OWN_HOST) return;
-          for (const name of ['robots.txt', 'sitemap.xml', 'llms.txt', 'guide.md', 'guide.html']) {
+          for (const name of ['robots.txt', 'sitemap.xml', 'llms.txt', 'guide.md', 'guide.html', 'privacy.html', 'terms.html']) {
             const file = path.resolve(import.meta.dirname, 'dist', name);
             if (fs.existsSync(file)) {
               fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replaceAll(STUDIO_URL.slice(8), OWN_URL.slice(8)));

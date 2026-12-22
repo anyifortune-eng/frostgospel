@@ -96,6 +96,24 @@ function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+function parseChordBassMidi(chordStr: string, octave = 2): number {
+  const slashParts = chordStr.trim().split("/");
+  const bassRaw = (slashParts[1] || slashParts[0]).trim();
+  const match = bassRaw.match(/^([A-G][b#]?)/);
+  if (!match) return (octave + 1) * 12;
+  const semi = NOTE_SEMITONES[match[1]] ?? 0;
+  return (octave + 1) * 12 + semi;
+}
+
+function scaleMidisFromKey(keyStr: string, octave = 5): number[] {
+  const m = (keyStr || "F major").trim().match(/^([A-G][b#]?)\s*(minor|min|m)?/i);
+  const rootName = m?.[1] || "F";
+  const isMinor = Boolean(m?.[2]);
+  const root = (octave + 1) * 12 + (NOTE_SEMITONES[rootName] ?? 5);
+  const steps = isMinor ? [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19] : [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19];
+  return steps.map((s) => root + s);
+}
+
 function parseChordToMidi(chordStr: string, octave = 4): number[] {
   const clean = chordStr.trim().split("/")[0];
   const match = clean.match(/^([A-G][b#]?)(.*)$/);
@@ -392,9 +410,9 @@ function transformToMelodicSinging(
 
   for (let pos = 0; pos + winLen < vocal.length; pos += hop) {
     const tSec = pos / sampleRate;
-    const phraseStep = Math.floor(tSec / (beatDur * 0.75)) % targetMidis.length;
+    const phraseStep = Math.floor(tSec / Math.max(0.28, beatDur)) % targetMidis.length;
     const baseMidi = targetMidis[phraseStep];
-    const vibratoSemi = 0.14 * Math.sin(2 * Math.PI * 5.2 * tSec);
+    const vibratoSemi = 0.11 * Math.sin(2 * Math.PI * 5.0 * tSec);
     const targetHz = midiToFreq(baseMidi + vibratoSemi);
 
     const detectedHz = detectFramePitchHz(vocal, pos, winLen, sampleRate);
@@ -405,11 +423,11 @@ function transformToMelodicSinging(
       while (foldedTarget < detectedHz * 0.72) foldedTarget *= 2;
       while (foldedTarget > detectedHz * 1.38) foldedTarget *= 0.5;
       const rawRatio = foldedTarget / detectedHz;
-      const clampedRatio = Math.max(0.78, Math.min(1.28, rawRatio));
+      const clampedRatio = Math.max(0.82, Math.min(1.24, rawRatio));
       desiredRatio = 1 + (clampedRatio - 1) * strength;
     }
 
-    smoothRatio = smoothRatio * 0.72 + desiredRatio * 0.28;
+    smoothRatio = smoothRatio * 0.8 + desiredRatio * 0.2;
 
     const half = winLen / 2;
     for (let i = 0; i < winLen; i++) {
@@ -1171,6 +1189,11 @@ export function renderScoreToWav(
 
   // Build global melodic contour per bar so both instruments & singing voice lock tightly together
   const customContour = Array.isArray(score.melodyContour) && score.melodyContour.length > 0 ? score.melodyContour : null;
+  const keyScale = scaleMidisFromKey(score.key || "F major", 5);
+  const scoreMotif =
+    Array.isArray(score.melodyPattern) && score.melodyPattern.length >= 4
+      ? score.melodyPattern
+      : [4, 2, 4, 5, -1, 4, 2, 0];
 
   // Render multi-track studio arrangement bar by bar
   for (const block of timeline) {
@@ -1178,6 +1201,7 @@ export function renderScoreToWav(
     const chords = section.chords?.length > 0 ? section.chords : ["Fmaj9", "Dm9", "Bbmaj7", "C9sus4"];
     const energy = Math.max(0.25, Math.min(1.0, section.energy ?? 0.75));
     const isChorusOrBridge = /chorus|bridge|climax|praise/i.test(section.name);
+    const isTurnaroundSection = /pre-chorus|verse|bridge/i.test(section.name);
 
     // Warm crash cymbal impact on Chorus / high-energy section starts
     if (section.hasDrums && useStandardDrums && isChorusOrBridge) {
@@ -1185,9 +1209,12 @@ export function renderScoreToWav(
     }
 
     for (let bar = startBar; bar < endBar; bar++) {
-      const chordStr = chords[(bar - startBar) % chords.length];
-      const chordNotes = parseChordToMidi(chordStr, style === "orchestral" ? 3 : 3);
-      const bassMidi = parseChordToMidi(chordStr, 2)[0];
+      const barInSec = bar - startBar;
+      const chordStr = chords[barInSec % chords.length];
+      const nextChordStr = chords[(barInSec + 1) % chords.length];
+      const chordNotes = parseChordToMidi(chordStr, 3);
+      const bassMidi = parseChordBassMidi(chordStr, 2);
+      const nextBassMidi = parseChordBassMidi(nextChordStr, 2);
       const barStartSec = bar * barDur;
       const barStartSample = Math.floor(barStartSec * sampleRate);
       const barLenSamples = Math.floor(barDur * sampleRate);
@@ -1329,13 +1356,19 @@ export function renderScoreToWav(
         }
       }
 
-      // 4. Warm 5-String Gospel Fretless / Electric Bass Guitar + Sub Body
+      // 4. Warm 5-String Gospel Fretless / Electric Bass Guitar + Approach Walk-Ups
       if (section.hasBass && (useBass || useLogDrum)) {
         for (let step = 0; step < 16; step++) {
           const vel = bassRhythm[step] || 0;
           if (vel <= 0.05) continue;
           const stepStart = barStartSample + Math.floor(step * stepDur * sampleRate);
-          const bassNote = step % 8 === 6 ? bassMidi + 7 : bassMidi;
+          // On last beat of the bar walk smoothly toward the next chord's bass root!
+          let bassNote = bassMidi;
+          if (step === 6 || step === 7) {
+            bassNote = bassMidi + 7;
+          } else if (step >= 14 && nextBassMidi !== bassMidi) {
+            bassNote = nextBassMidi > bassMidi ? nextBassMidi - 2 : nextBassMidi + 2;
+          }
           if (useLogDrum && step % 4 !== 0) {
             addLogDrumHit(stepStart, bassNote + 12, vel * energy);
           }
@@ -1360,29 +1393,106 @@ export function renderScoreToWav(
         }
       }
 
-      // 5. Tasteful Instrumental Fill (recedes softly when singing vocals are present)
-      if (section.hasMelody && wantsAnyKeys && leadTimbre !== "highlife") {
-        const melodyBeats = [0, 1.5, 2.5, 3];
+      // 5. Expressive Singing Lead Motif & Call-and-Response Phrasing
+      if (section.hasMelody && wantsAnyKeys) {
         const hasVocalMix =
           (!options?.instrumental && Array.isArray(options?.vocalClips) && options.vocalClips.length > 0) ||
           Boolean(options?.userVoiceWav);
-        melodyBeats.forEach((beatOffset, mIdx) => {
-          if ((bar + mIdx) % 2 === 1 && hasVocalMix) return;
-          const chordTone = chordNotes[(mIdx + bar) % chordNotes.length] + 24;
-          const mStart = barStartSample + Math.floor(beatOffset * beatDur * sampleRate);
-          const mLen = Math.floor(beatDur * 0.85 * sampleRate);
-          const pan = Math.sin(bar * 0.7 + mIdx) * 0.28;
+        const motif =
+          scoreMotif.length >= 8
+            ? scoreMotif
+            : isChorusOrBridge
+            ? [4, 5, 7, -1, 7, 5, 4, 2]
+            : [2, 4, 2, 0, -1, 2, 3, 2];
+
+        // Rhythmic phrasing varies across odd (Call) vs even (Response) bars so phrases breathe cleanly
+        const phraseSlots: Array<{ beat: number; dur: number; stepOffset: number; accent: number }> =
+          barInSec % 2 === 0
+            ? [
+                { beat: 0, dur: 0.9, stepOffset: 0, accent: 1.0 },
+                { beat: 1, dur: 0.7, stepOffset: 1, accent: 0.85 },
+                { beat: 1.75, dur: 1.05, stepOffset: 2, accent: 0.95 },
+                { beat: 3, dur: 0.85, stepOffset: 3, accent: 0.78 },
+              ]
+            : [
+                { beat: 0.25, dur: 0.7, stepOffset: 4, accent: 0.92 },
+                { beat: 1, dur: 1.1, stepOffset: 5, accent: 1.0 },
+                { beat: 2.25, dur: 1.5, stepOffset: 6, accent: 0.88 },
+              ];
+
+        const secOctaveLift = isChorusOrBridge ? 0 : -12;
+        const melodyVoices: "organ" | "rhodes" | "strings" | "synth" | "pluck" | "piano" | "highlife" | "brass" =
+          isChorusOrBridge && !excluded.has("piano") && leadTimbre === "highlife"
+            ? "piano"
+            : leadTimbre;
+
+        phraseSlots.forEach((slot, idx) => {
+          // On active vocal verses leave extra room on alternating phrases so the voice shines
+          if (hasVocalMix && !isChorusOrBridge && idx % 2 === 0) return;
+
+          const degRaw = motif[(slot.stepOffset + barInSec * 2) % motif.length];
+          if (typeof degRaw !== "number" || degRaw < 0) return;
+
+          const scaleTone = keyScale[((degRaw % keyScale.length) + keyScale.length) % keyScale.length] + secOctaveLift;
+          // Snap note smoothly toward nearest chord color tone on strong beats (beat 0 or long sustain)
+          const nearestChordTone = chordNotes.reduce((best, cn) => {
+            const cUp = cn + (isChorusOrBridge ? 24 : 12);
+            return Math.abs(cUp - scaleTone) < Math.abs(best - scaleTone) ? cUp : best;
+          }, scaleTone);
+          const leadMidi =
+            slot.beat === 0 || slot.dur >= 1.1
+              ? Math.abs(nearestChordTone - scaleTone) <= 3
+                ? nearestChordTone
+                : scaleTone
+              : scaleTone;
+
+          const mStart = barStartSample + Math.floor(slot.beat * beatDur * sampleRate);
+          const mLen = Math.floor(slot.dur * beatDur * sampleRate);
+          const pan = Math.sin(bar * 0.55 + idx * 0.9) * 0.25;
+          const baseAmp = (hasVocalMix ? 0.032 : 0.078) * (0.72 + energy * 0.4) * slot.accent;
+
+          // Subtle gospel grace-note scoop entering sustained chorus notes
+          if (slot.dur >= 1.0 && !hasVocalMix) {
+            const graceLen = Math.floor(0.055 * sampleRate);
+            addStudioVoice(
+              Math.max(barStartSample, mStart - graceLen),
+              graceLen,
+              midiToFreq(leadMidi - 2),
+              baseAmp * 0.55,
+              pan,
+              0.006,
+              0.03,
+              melodyVoices,
+              0.38
+            );
+          }
+
           addStudioVoice(
             mStart,
             mLen,
-            midiToFreq(chordTone),
-            (hasVocalMix ? 0.028 : 0.058) * energy,
+            midiToFreq(leadMidi),
+            baseAmp,
             pan,
-            leadTimbre === "strings" ? 0.16 : 0.014,
-            0.38,
-            leadTimbre,
-            0.42
+            melodyVoices === "strings" ? 0.14 : 0.012,
+            0.34,
+            melodyVoices,
+            0.46
           );
+
+          // Lush warm 3rd choir/pad harmony double during big chorus hooks!
+          if (isChorusOrBridge && !hasVocalMix && slot.dur >= 0.95) {
+            addStudioVoice(
+              mStart,
+              mLen,
+              midiToFreq(leadMidi - 4),
+              baseAmp * 0.48,
+              -pan,
+              0.025,
+              0.36,
+              melodyVoices === "piano" ? "rhodes" : melodyVoices,
+              0.5
+            );
+          }
         });
       }
 
@@ -1390,6 +1500,7 @@ export function renderScoreToWav(
       const allowPercussion = section.hasDrums || isNigerian || useTalkingDrum || useOgene || useShekere;
       if (allowPercussion) {
         const percEnergy = section.hasDrums ? energy : energy * 0.65;
+        const isSectionFillBar = bar === endBar - 1 && isTurnaroundSection && section.hasDrums && useStandardDrums;
         for (let step = 0; step < 16; step++) {
           const swingOffset =
             step % 2 === 1 && (style === "lofi" || style === "neosoul" || isNigerian)
@@ -1401,11 +1512,16 @@ export function renderScoreToWav(
             const k = kickPat[step] || 0;
             const sn = snarePat[step] || 0;
             const h = hatPat[step] || 0;
-            if (k > 0.05) addDrumHit(start, "kick", k * energy * (isNigerian ? 0.88 : 1));
-            if (sn > 0.05) {
-              addDrumHit(start, "snare", sn * energy * (isNigerian ? 0.8 : 1));
-              if ((style === "gospel" || style === "nigerian-gospel") && energy >= 0.76 && (step === 4 || step === 12)) {
-                addDrumHit(start, "clap", sn * 0.45 * energy);
+            if (isSectionFillBar && step >= 12) {
+              // Crisp gospel snare turnaround into the Chorus/Bridge
+              addDrumHit(start, step === 15 ? "clap" : "snare", (0.55 + (step - 12) * 0.13) * energy);
+            } else {
+              if (k > 0.05) addDrumHit(start, "kick", k * energy * (isNigerian ? 0.88 : 1));
+              if (sn > 0.05) {
+                addDrumHit(start, "snare", sn * energy * (isNigerian ? 0.8 : 1));
+                if ((style === "gospel" || style === "nigerian-gospel") && energy >= 0.76 && (step === 4 || step === 12)) {
+                  addDrumHit(start, "clap", sn * 0.45 * energy);
+                }
               }
             }
             if (h > 0.05 && !useShekere) {
@@ -1531,7 +1647,7 @@ export function renderScoreToWav(
         });
       }
 
-      const sungLead = transformToMelodicSinging(slice, sampleRate, chordToneMidis, beatDur, 0.72);
+      const sungLead = transformToMelodicSinging(slice, sampleRate, chordToneMidis, beatDur, 0.60);
       const harmUpThird = choirDouble ? pitchShiftChoirPart(sungLead, sampleRate, 4) : null;
       const harmUpFifth = choirDouble ? pitchShiftChoirPart(sungLead, sampleRate, 7) : null;
 

@@ -77,15 +77,46 @@ export function songInput(r: FreeSongRequest, vocal: string): { style: string; l
   return { style: style.slice(0, 510), lyrics: r.instrumental ? "[Instrumental]" : r.lyrics.trim().slice(0, 4000) };
 }
 
+async function fetchAudioBytes(url: string): Promise<ArrayBuffer> {
+  if (url.startsWith("data:")) {
+    const comma = url.indexOf(",");
+    if (comma === -1) throw new Error("The sound data was incomplete.");
+    const b64 = url.slice(comma + 1);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("The sound could not be downloaded.");
+  return res.arrayBuffer();
+}
+
 export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: Status): Promise<{ mp3: Blob; durationSec: number }> {
   const { style, lyrics } = songInput(r, vocal);
+  const clampedSec = Math.max(15, Math.min(240, Math.round(r.seconds || 90)));
   const engines: Array<() => Promise<unknown>> = [
-    () => ask("victor/ace-step-jam", "/generate", { prompt: style, lyrics, audio_duration: r.seconds }, 240_000, onStatus),
+    () =>
+      ask(
+        "victor/ace-step-jam",
+        "/generate",
+        { prompt: style, lyrics, audio_duration: clampedSec, infer_step: 10 },
+        240_000,
+        onStatus
+      ),
     () =>
       ask(
         "ACE-Music/Ace-Step-v1.5",
         "/generation_wrapper",
-        { simple_query_input: "", param_4: style, param_5: lyrics, param_14: null, param_15: r.seconds, param_16: 1, param_17: null, param_18: "", param_30: "mp3", param_47: null },
+        { simple_query_input: "", param_4: style, param_5: lyrics, param_14: null, param_15: clampedSec, param_16: 1, param_17: null, param_18: "", param_30: "mp3", param_47: null },
+        300_000,
+        onStatus
+      ),
+    () =>
+      ask(
+        "ACE-Music/ACE-Step",
+        "/__call__",
+        { audio_duration: clampedSec, prompt: style, lyrics, infer_step: 40, guidance_scale: 15, manual_seeds: null },
         300_000,
         onStatus
       ),
@@ -96,30 +127,63 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
       const url = fileUrl(await engine());
       if (!url) throw new Error("The free engine sent no sound.");
       onStatus("Saving the sound...");
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("The sound could not be downloaded.");
-      const data = await res.arrayBuffer();
+      const data = await fetchAudioBytes(url);
+      if (data.byteLength < 1024) throw new Error("The sound file came back empty.");
       const head = new Uint8Array(data, 0, 4);
-      // The second engine already sends MP3. "RIFF" is the start of a WAV file.
-      if (head[0] !== 0x52) return { mp3: new Blob([data], { type: "audio/mpeg" }), durationSec: await soundLength(data) };
+      // "RIFF" is the start of a WAV file; MP3 engines already return MP3.
+      if (head[0] !== 0x52) {
+        return { mp3: new Blob([data], { type: "audio/mpeg" }), durationSec: await soundLength(data, clampedSec) };
+      }
       return await wavToMp3(data);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn("Free singer:", message);
-      wait = limitWait(message) || wait || limitWait(message);
+      wait = limitWait(message) || wait;
     }
   }
   if (wait !== null) throw new FreeLimitError(wait);
-  throw new Error("The free singer is not answering right now. Please try again in a few minutes, or make instant music.");
+  throw new Error("The free singer is busy or out of daily free minutes right now. Connect a free Hugging Face account for more time, or make instant music.");
 }
 
-async function soundLength(data: ArrayBuffer): Promise<number> {
-  const ctx = new AudioContext();
-  try {
-    return (await ctx.decodeAudioData(data.slice(0))).duration;
-  } finally {
-    void ctx.close();
+async function soundLength(data: ArrayBuffer, fallbackSec = 90): Promise<number> {
+  if (typeof Audio !== "undefined" && typeof URL?.createObjectURL === "function") {
+    const url = URL.createObjectURL(new Blob([data], { type: "audio/mpeg" }));
+    try {
+      const dur = await new Promise<number | null>((resolve) => {
+        const audio = new Audio();
+        const done = (v: number | null) => {
+          audio.removeAttribute("src");
+          resolve(v);
+        };
+        const timer = window.setTimeout(() => done(null), 1500);
+        audio.onloadedmetadata = () => {
+          window.clearTimeout(timer);
+          done(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null);
+        };
+        audio.onerror = () => {
+          window.clearTimeout(timer);
+          done(null);
+        };
+        audio.src = url;
+      });
+      if (dur && dur > 0) return dur;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
+  if (typeof AudioContext !== "undefined") {
+    const ctx = new AudioContext();
+    try {
+      const dur = (await ctx.decodeAudioData(data.slice(0))).duration;
+      if (Number.isFinite(dur) && dur > 0) return dur;
+    } catch {
+      // Fallback below so we never discard an already-generated MP3
+    } finally {
+      void ctx.close().catch(() => {});
+    }
+  }
+  const byBitrate = Math.round((data.byteLength * 8) / 192_000);
+  return byBitrate > 5 ? byBitrate : fallbackSec;
 }
 
 /** Finds the sound inside a 16-bit WAV file. */

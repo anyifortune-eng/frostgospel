@@ -1,9 +1,11 @@
-import { ChevronLeft, ChevronRight, Pause, Play, Plus } from "lucide-react";
+import { Bell, Check, ChevronLeft, ChevronRight, Heart, MessageCircle, Pause, Play, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { EXPLORE_TEMPLATES } from "../data/presets";
+import { EMPTY_PUBLIC_LINKS, fetchPublicLinks, type PublicLinks } from "../lib/publicLinks";
 import type { ExploreTemplate } from "../types";
 import { ChoirWindows } from "./ChoirWindows";
+import { DonateModal } from "./DonateModal";
 
 interface LandingPageProps {
   authUser: User | null;
@@ -83,9 +85,62 @@ export function LandingPage({
 }: LandingPageProps) {
   const [previewPlayingId, setPreviewPlayingId] = useState<string | null>(null);
   const [previewProgress, setPreviewProgress] = useState(0);
+  const [publicLinks, setPublicLinks] = useState<PublicLinks>(EMPTY_PUBLIC_LINKS);
+  const [showDonateModal, setShowDonateModal] = useState(false);
   const previewTimerRef = useRef<number | null>(null);
   const previewProgressRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicLinks().then((data) => {
+      if (active) setPublicLinks(data);
+    });
+    void fetch("/api/social/founder")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { followers?: number; subscribers?: number } | null) => {
+        if (active && d) setFounderCounts({ followers: d.followers || 0, subscribers: d.subscribers || 0 });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const [founderCounts, setFounderCounts] = useState<{ followers: number; subscribers: number } | null>(null);
+  const [subEmail, setSubEmail] = useState("");
+  const [subBusy, setSubBusy] = useState(false);
+  const [subMsg, setSubMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleSubscribe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = subEmail.trim();
+    if (!email) return;
+    setSubBusy(true);
+    setSubMsg(null);
+    try {
+      const res = await fetch("/api/social/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; subscribers?: number; alreadySubscribed?: boolean };
+      if (!res.ok) throw new Error(data.error || "Could not subscribe right now.");
+      setSubEmail("");
+      setFounderCounts((prev) => ({
+        followers: prev?.followers || 0,
+        subscribers: typeof data.subscribers === "number" ? data.subscribers : (prev?.subscribers || 0) + 1,
+      }));
+      setSubMsg({
+        ok: true,
+        text: data.alreadySubscribed ? "You are already subscribed." : "Subscribed. You'll hear about new songs and updates.",
+      });
+    } catch (err) {
+      setSubMsg({ ok: false, text: err instanceof Error ? err.message : "Could not subscribe right now." });
+    } finally {
+      setSubBusy(false);
+    }
+  };
 
   const stopPreviewAudio = useCallback(() => {
     if (previewTimerRef.current !== null) {
@@ -124,58 +179,107 @@ export function LandingPage({
       const ctx = new AudioCtx();
       audioCtxRef.current = ctx;
 
-      const chords = CHORD_MAP[tpl.id] || CHORD_MAP["frost-gospel-rise"];
-      const stepSec = (60 / Math.max(65, tpl.bpm)) * 2;
-      const totalSec = stepSec * chords.length;
-      const isSynth = tpl.genre === "Synthwave";
-      const isWarmPad = tpl.genre === "Orchestral";
+      try {
+        const unlock = ctx.createBuffer(1, 1, Math.min(48000, Math.max(22050, ctx.sampleRate || 44100)));
+        const uSrc = ctx.createBufferSource();
+        uSrc.buffer = unlock;
+        uSrc.connect(ctx.destination);
+        uSrc.start(0);
+      } catch {
+        // Ignore if context already active
+      }
 
-      const master = ctx.createGain();
-      master.gain.value = 0.16;
-      master.connect(ctx.destination);
+      const startSequence = () => {
+        if (audioCtxRef.current !== ctx) return;
+        const chords = CHORD_MAP[tpl.id] || CHORD_MAP["frost-gospel-rise"];
+        const beatSec = 60 / Math.max(65, tpl.bpm);
+        const stepSec = beatSec * 2;
+        const totalSec = stepSec * chords.length;
+        const isSynth = tpl.genre === "Synthwave";
+        const isWarmPad = tpl.genre === "Orchestral";
 
-      chords.forEach((chord, idx) => {
-        const start = ctx.currentTime + idx * stepSec;
-        chord.forEach((freq, noteIdx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          const filter = ctx.createBiquadFilter();
+        const master = ctx.createGain();
+        master.gain.value = 0.24;
+        master.connect(ctx.destination);
 
-          osc.type = isSynth
-            ? "sawtooth"
-            : isWarmPad
-            ? "triangle"
-            : noteIdx === 0
-            ? "triangle"
-            : "sine";
-          osc.frequency.setValueAtTime(freq, start);
+        const baseTime = ctx.currentTime + 0.03;
+        chords.forEach((chord, idx) => {
+          const start = baseTime + idx * stepSec;
+          // Warm bass root
+          const bassOsc = ctx.createOscillator();
+          const bassGain = ctx.createGain();
+          bassOsc.type = "triangle";
+          bassOsc.frequency.setValueAtTime(chord[0] * 0.5, start);
+          bassGain.gain.setValueAtTime(0.001, start);
+          bassGain.gain.exponentialRampToValueAtTime(0.24, start + 0.025);
+          bassGain.gain.exponentialRampToValueAtTime(0.001, start + stepSec * 0.96);
+          bassOsc.connect(bassGain).connect(master);
+          bassOsc.start(start);
+          bassOsc.stop(start + stepSec);
 
-          filter.type = "lowpass";
-          filter.frequency.setValueAtTime(isSynth ? 1150 : 1450, start);
+          // Rolled electric piano / gospel pad voicing + gentle top melody shimmer
+          chord.forEach((freq, noteIdx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            const filter = ctx.createBiquadFilter();
+            const rollAt = start + noteIdx * 0.032;
 
-          gain.gain.setValueAtTime(0.001, start);
-          gain.gain.exponentialRampToValueAtTime(0.22 / chord.length, start + 0.08);
-          gain.gain.exponentialRampToValueAtTime(0.001, start + stepSec * 0.96);
+            osc.type = isSynth
+              ? "sawtooth"
+              : isWarmPad
+              ? "triangle"
+              : noteIdx === 0
+              ? "triangle"
+              : "sine";
+            osc.frequency.setValueAtTime(freq, rollAt);
 
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(master);
+            filter.type = "lowpass";
+            filter.frequency.setValueAtTime(isSynth ? 1350 : 1850, rollAt);
 
-          osc.start(start);
-          osc.stop(start + stepSec);
+            gain.gain.setValueAtTime(0.001, rollAt);
+            gain.gain.exponentialRampToValueAtTime(0.24 / chord.length, rollAt + 0.022);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + stepSec * 0.95);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(master);
+
+            osc.start(rollAt);
+            osc.stop(start + stepSec);
+          });
+
+          // Expressive rhythmic re-strike / top melodic answer in the second half of the chord bar
+          const answerAt = start + beatSec * 1.0;
+          const answerFreq = chord[chord.length - 1] * (idx % 2 === 1 ? 2 : 1);
+          const leadOsc = ctx.createOscillator();
+          const leadGain = ctx.createGain();
+          leadOsc.type = "sine";
+          leadOsc.frequency.setValueAtTime(answerFreq, answerAt);
+          leadGain.gain.setValueAtTime(0.001, answerAt);
+          leadGain.gain.exponentialRampToValueAtTime(0.11, answerAt + 0.02);
+          leadGain.gain.exponentialRampToValueAtTime(0.001, start + stepSec * 0.92);
+          leadOsc.connect(leadGain).connect(master);
+          leadOsc.start(answerAt);
+          leadOsc.stop(start + stepSec);
         });
-      });
 
-      setPreviewPlayingId(tpl.id);
-      setPreviewProgress(0);
-      const startedAt = Date.now();
-      previewProgressRef.current = window.setInterval(() => {
-        const pct = Math.min(100, ((Date.now() - startedAt) / (totalSec * 1000)) * 100);
-        setPreviewProgress(pct);
-      }, 60);
-      previewTimerRef.current = window.setTimeout(() => {
-        stopPreviewAudio();
-      }, totalSec * 1000);
+        setPreviewPlayingId(tpl.id);
+        setPreviewProgress(0);
+        const startedAt = Date.now();
+        previewProgressRef.current = window.setInterval(() => {
+          const pct = Math.min(100, ((Date.now() - startedAt) / (totalSec * 1000)) * 100);
+          setPreviewProgress(pct);
+        }, 60);
+        previewTimerRef.current = window.setTimeout(() => {
+          stopPreviewAudio();
+        }, totalSec * 1000);
+      };
+
+      if (ctx.state === "running") {
+        startSequence();
+      } else {
+        void ctx.resume().then(startSequence).catch(() => startSequence());
+      }
     },
     [previewPlayingId, stopPreviewAudio]
   );
@@ -362,12 +466,79 @@ export function LandingPage({
             <p className="mt-4 max-w-[30rem] text-[17px] leading-relaxed text-[#C9D5EC]">
               Anyi Fortune founded FrostGospel and directs it, to put choir writing, songwriting and mixing in one place that anyone can open.
             </p>
-            <p className="mt-4 text-[17px] text-[#C9D5EC]">
-              Write to him at{" "}
-              <a href="mailto:anyifortune33@gmail.com" className="fg-link font-semibold text-[#FFD67A]">
-                anyifortune33@gmail.com
-              </a>
-            </p>
+            <form onSubmit={(e) => void handleSubscribe(e)} className="mt-5 max-w-[26rem] space-y-2">
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  required
+                  value={subEmail}
+                  onChange={(e) => setSubEmail(e.target.value)}
+                  placeholder="Enter your email to subscribe"
+                  aria-label="Email address to subscribe"
+                  className="min-w-0 flex-1 rounded-full bg-white/10 border border-white/20 px-4 py-2 text-[14px] text-white placeholder:text-[#9FB0CE] focus:border-[#FFD67A] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={subBusy}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#FFD67A] px-4 py-2 text-[14px] font-bold text-[#0A0D12] hover:bg-white transition-colors disabled:opacity-60 shrink-0"
+                >
+                  {subMsg?.ok ? <Check className="h-4 w-4" aria-hidden="true" /> : <Bell className="h-4 w-4" aria-hidden="true" />}
+                  {subBusy ? "Saving" : "Subscribe"}
+                </button>
+              </div>
+              {subMsg && (
+                <p className={`text-[13px] ${subMsg.ok ? "text-[#9EE7B8]" : "text-rose-300"}`}>{subMsg.text}</p>
+              )}
+              {founderCounts && (founderCounts.followers > 0 || founderCounts.subscribers > 0) && (
+                <p className="text-[13px] text-[#B9C7E4]">
+                  {founderCounts.followers} {founderCounts.followers === 1 ? "follower" : "followers"} ·{" "}
+                  {founderCounts.subscribers} {founderCounts.subscribers === 1 ? "subscriber" : "subscribers"}
+                </p>
+              )}
+            </form>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => setShowDonateModal(true)}
+                className="fg-btn inline-flex items-center gap-2 !py-2.5 !px-5 !text-[15px]"
+              >
+                <Heart className="h-4 w-4 fill-current" aria-hidden="true" />
+                Donate
+              </button>
+              {publicLinks.whatsappUrl && (
+                <a
+                  href={publicLinks.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-5 py-2.5 text-[15px] font-bold text-[#052010] hover:bg-[#49E382] transition-colors"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  Chat on WhatsApp
+                </a>
+              )}
+            </div>
+            {!publicLinks.whatsappUrl && (
+              <p className="mt-4 text-[15px] text-[#C9D5EC]">
+                Reach Fortune at{" "}
+                <a href="mailto:anyifortune33@gmail.com" className="fg-link font-semibold text-[#FFD67A]">
+                  anyifortune33@gmail.com
+                </a>
+              </p>
+            )}
+            {(publicLinks.facebookUrl || publicLinks.youtubeUrl) && (
+              <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-[15px] font-semibold text-[#FFD67A]">
+                {publicLinks.facebookUrl && (
+                  <a href={publicLinks.facebookUrl} target="_blank" rel="noopener noreferrer" className="fg-link">
+                    Facebook
+                  </a>
+                )}
+                {publicLinks.youtubeUrl && (
+                  <a href={publicLinks.youtubeUrl} target="_blank" rel="noopener noreferrer" className="fg-link">
+                    YouTube
+                  </a>
+                )}
+              </div>
+            )}
           </div>
         </section>
       </main>
@@ -383,13 +554,39 @@ export function LandingPage({
           </nav>
           <nav aria-label="Help" className="flex flex-col gap-3">
             <a href="#questions" className="hover:text-white">Questions</a>
-            <a href="mailto:anyifortune33@gmail.com" className="hover:text-white">Contact</a>
+            <a href="/guide.html" className="hover:text-white">Guide</a>
+            <a href="/privacy.html" className="hover:text-white">Privacy Policy</a>
+            <a href="/terms.html" className="hover:text-white">Terms of Service</a>
+            <button type="button" onClick={() => setShowDonateModal(true)} className="text-left hover:text-white">
+              Donate
+            </button>
+            {publicLinks.whatsappUrl ? (
+              <a href={publicLinks.whatsappUrl} target="_blank" rel="noopener noreferrer" className="hover:text-white">
+                WhatsApp
+              </a>
+            ) : (
+              <a href="mailto:anyifortune33@gmail.com" className="hover:text-white">Contact</a>
+            )}
+            {publicLinks.facebookUrl && (
+              <a href={publicLinks.facebookUrl} target="_blank" rel="noopener noreferrer" className="hover:text-white">
+                Facebook
+              </a>
+            )}
+            {publicLinks.youtubeUrl && (
+              <a href={publicLinks.youtubeUrl} target="_blank" rel="noopener noreferrer" className="hover:text-white">
+                YouTube
+              </a>
+            )}
             <button type="button" onClick={handlePrimaryEntry} className="text-left hover:text-white">
               {authUser ? "Open the studio" : "Sign in"}
             </button>
           </nav>
         </div>
       </footer>
+
+      {showDonateModal && (
+        <DonateModal links={publicLinks} onClose={() => setShowDonateModal(false)} />
+      )}
     </div>
   );
 }

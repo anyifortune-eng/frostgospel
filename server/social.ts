@@ -13,17 +13,24 @@
 import crypto from "crypto";
 import type { Express, NextFunction, Request, Response } from "express";
 import { challengeForDay, lagosDayOf } from "./challenge.ts";
+import { loadPublicLinks, resolvePublicLinks } from "./publicLinks.ts";
 import { buildStats, bumpDay, parseDays } from "./stats.ts";
 import { currentContext, getCachedUser, loadUser, saveUser } from "./store.ts";
 
 const FEED_CAP = 500;
 const COMMENT_CAP = 300;
 const FOLLOW_CAP = 5000;
+const SUB_CAP = 5000;
 const LISTENER_CAP = 3000;
 const PLAYLIST_CAP = 30;
 const PLAYLIST_TRACK_CAP = 200;
 const ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const PID_RE = /^[a-f0-9]{20}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const FOUNDER_KEY = "s_founder";
+const SUBS_KEY = "s_subs";
+const DEFAULT_FOUNDER_NAME = "Fortune Anyi";
+const DEFAULT_FOUNDER_BIO = "Founder of FrostGospel. Follow and subscribe for new gospel songs, choir arrangements, and studio updates.";
 
 interface FeedItem {
   id: string;
@@ -83,6 +90,25 @@ interface Profile {
   updatedAt: string;
 }
 
+interface FounderDoc {
+  pid: string;
+  name: string;
+  bio: string;
+  updatedAt: string;
+}
+
+interface SubscriberEntry {
+  key: string;
+  pid?: string;
+  name: string;
+  email: string;
+  at: string;
+}
+
+interface SubsDoc {
+  items: SubscriberEntry[];
+}
+
 export function pidOf(userKey: string): string {
   return crypto.createHash("sha256").update(`frostgospel:${userKey}`).digest("hex").slice(0, 20);
 }
@@ -137,6 +163,47 @@ const loadProfile = (pid: string) =>
   });
 const saveProfile = (pid: string, p: Profile) =>
   saveUser(`s_u_${pid}`, { ...p, updatedAt: new Date().toISOString() } as unknown as Record<string, unknown>);
+
+const loadFounder = () =>
+  readDoc<FounderDoc>(FOUNDER_KEY, {
+    pid: "",
+    name: DEFAULT_FOUNDER_NAME,
+    bio: DEFAULT_FOUNDER_BIO,
+    updatedAt: "",
+  });
+const saveFounder = (f: FounderDoc) =>
+  saveUser(FOUNDER_KEY, { ...f, updatedAt: new Date().toISOString() } as unknown as Record<string, unknown>);
+
+const loadSubs = async (): Promise<SubscriberEntry[]> => {
+  const d = await readDoc<SubsDoc>(SUBS_KEY, { items: [] });
+  return Array.isArray(d.items) ? d.items : [];
+};
+const saveSubs = (items: SubscriberEntry[]) =>
+  saveUser(SUBS_KEY, { items: items.slice(0, SUB_CAP) } as unknown as Record<string, unknown>);
+
+function emailKey(email: string): string {
+  return `em:${crypto.createHash("sha256").update(`frostgospel-sub:${email.toLowerCase()}`).digest("hex").slice(0, 20)}`;
+}
+
+async function ensureFounderFromOwner(): Promise<FounderDoc> {
+  const ctx = currentContext();
+  const founder = await loadFounder();
+  if (ctx.isOwnerAdmin && ctx.uid && !founder.pid) {
+    const pid = pidOf(ctx.userKey);
+    const prof = await loadProfile(pid);
+    const name = prof.name || DEFAULT_FOUNDER_NAME;
+    const bio = prof.bio || DEFAULT_FOUNDER_BIO;
+    if (!prof.name || !prof.bio) {
+      if (!prof.name) prof.name = name;
+      if (!prof.bio) prof.bio = bio;
+      saveProfile(pid, prof);
+    }
+    const next: FounderDoc = { pid, name, bio, updatedAt: new Date().toISOString() };
+    saveFounder(next);
+    return next;
+  }
+  return founder;
+}
 
 function displayName(p: Profile, pid: string): string {
   return p.name || `Creator ${pid.slice(0, 4)}`;
@@ -268,14 +335,179 @@ export function registerSocialRoutes(app: Express): void {
       );
     }
     const page = items.slice(0, 60);
+    const founder = await ensureFounderFromOwner();
     const names = new Map<string, string>();
     const out = [];
     for (const it of page) {
       if (!names.has(it.pid)) names.set(it.pid, displayName(await loadProfile(it.pid), it.pid));
       const social = me ? await loadSocial(it.id) : undefined;
-      out.push({ ...toPublicItem(it, me, social), ownerName: names.get(it.pid) });
+      out.push({
+        ...toPublicItem(it, me, social),
+        ownerName: names.get(it.pid),
+        isOfficial: Boolean(founder.pid && it.pid === founder.pid),
+      });
     }
-    res.json({ items: out, signedIn: Boolean(me), myPid: me });
+    res.json({ items: out, signedIn: Boolean(me), myPid: me, founderPid: founder.pid || null });
+  });
+
+  // ---- Official creator (Follow + Subscribe) --------------------------------
+  app.get("/api/social/founder", async (_req: Request, res: Response) => {
+    const ctx = currentContext();
+    const me = ctx.uid ? pidOf(ctx.userKey) : null;
+    const founder = await ensureFounderFromOwner();
+    const subs = await loadSubs();
+    const profile = founder.pid ? await loadProfile(founder.pid) : null;
+    const feed = founder.pid ? await loadFeed() : [];
+    const songs = founder.pid ? feed.filter((i) => i.pid === founder.pid) : [];
+    try {
+      await loadPublicLinks();
+    } catch {
+      // ignore if links doc isn't loaded yet
+    }
+    const links = resolvePublicLinks();
+    const myEmail = ctx.email ? ctx.email.trim().toLowerCase() : "";
+    const myEmailKey = myEmail ? emailKey(myEmail) : "";
+    const subscribedByMe = Boolean(
+      (me && subs.some((s) => s.pid === me)) || (myEmailKey && subs.some((s) => s.key === myEmailKey))
+    );
+    res.json({
+      pid: founder.pid || null,
+      name: (profile && profile.name) || founder.name || DEFAULT_FOUNDER_NAME,
+      bio: (profile && profile.bio) || founder.bio || DEFAULT_FOUNDER_BIO,
+      followers: profile ? profile.followers.length : 0,
+      songCount: songs.length,
+      subscribers: subs.length,
+      followedByMe: Boolean(me && profile && profile.followers.includes(me)),
+      subscribedByMe,
+      isMe: Boolean(me && founder.pid && me === founder.pid),
+      youtubeUrl: links.youtubeUrl,
+      facebookUrl: links.facebookUrl,
+    });
+  });
+
+  app.post("/api/social/founder/claim", async (req: Request, res: Response) => {
+    const ctx = currentContext();
+    if (!ctx.uid) {
+      res.status(401).json({ code: "SIGN_IN_REQUIRED", error: "Please sign in first." });
+      return;
+    }
+    if (!ctx.isOwnerAdmin) {
+      res.status(403).json({ error: "Only the FrostGospel owner can update the official creator profile." });
+      return;
+    }
+    const pid = pidOf(ctx.userKey);
+    const prof = await loadProfile(pid);
+    const name = clean(req.body?.name, 40) || prof.name || DEFAULT_FOUNDER_NAME;
+    const bio = typeof req.body?.bio === "string" ? clean(req.body.bio, 240) : prof.bio || DEFAULT_FOUNDER_BIO;
+    prof.name = name;
+    prof.bio = bio;
+    saveProfile(pid, prof);
+    const next: FounderDoc = { pid, name, bio, updatedAt: new Date().toISOString() };
+    saveFounder(next);
+    res.json({ ok: true, pid, name, bio, followers: prof.followers.length });
+  });
+
+  app.post("/api/social/subscribe", async (req: Request, res: Response) => {
+    const ctx = currentContext();
+    const me = ctx.uid ? pidOf(ctx.userKey) : null;
+    const rawEmail = clean(req.body?.email, 160).toLowerCase();
+    const rawName = clean(req.body?.name, 60);
+    const rateKey = me ? `sub:${me}` : `subip:${req.ip || "anon"}`;
+    if (!allow(rateKey, 20, 60_000)) {
+      res.status(429).json({ error: "Too many attempts. Please try again in a minute." });
+      return;
+    }
+
+    const subs = await loadSubs();
+
+    // Case 1: signed-in 1-click subscribe / unsubscribe toggle
+    if (me && !rawEmail) {
+      const existingIdx = subs.findIndex((s) => s.pid === me);
+      const wantOff = req.body?.subscribe === false || (req.body?.subscribe === undefined && existingIdx >= 0);
+      if (wantOff) {
+        if (existingIdx >= 0) subs.splice(existingIdx, 1);
+        saveSubs(subs);
+        res.json({ subscribed: false, subscribers: subs.length });
+        return;
+      }
+      if (existingIdx >= 0) {
+        res.json({ subscribed: true, subscribers: subs.length });
+        return;
+      }
+      if (subs.length >= SUB_CAP) {
+        res.status(400).json({ error: "Subscriber list is full right now." });
+        return;
+      }
+      const prof = await loadProfile(me);
+      const memberEmail = ctx.email && EMAIL_RE.test(ctx.email.trim()) ? ctx.email.trim().toLowerCase() : "";
+      subs.push({
+        key: `pid:${me}`,
+        pid: me,
+        name: rawName || displayName(prof, me),
+        email: memberEmail,
+        at: new Date().toISOString(),
+      });
+      saveSubs(subs);
+      res.json({ subscribed: true, subscribers: subs.length });
+      return;
+    }
+
+    // Case 2: email subscription (landing page or signed-in user adding an email)
+    if (!rawEmail || !EMAIL_RE.test(rawEmail)) {
+      res.status(400).json({ error: "Please enter a valid email address." });
+      return;
+    }
+    const key = emailKey(rawEmail);
+    const existing = subs.find((s) => s.key === key || s.email === rawEmail || (me && s.pid === me));
+    if (existing) {
+      if (me && !existing.pid) existing.pid = me;
+      if (!existing.email) existing.email = rawEmail;
+      if (rawName && !existing.name) existing.name = rawName;
+      saveSubs(subs);
+      res.json({ subscribed: true, subscribers: subs.length, alreadySubscribed: true });
+      return;
+    }
+    if (subs.length >= SUB_CAP) {
+      res.status(400).json({ error: "Subscriber list is full right now." });
+      return;
+    }
+    subs.push({
+      key,
+      ...(me ? { pid: me } : {}),
+      name: rawName || rawEmail.split("@")[0].slice(0, 40),
+      email: rawEmail,
+      at: new Date().toISOString(),
+    });
+    saveSubs(subs);
+    res.json({ subscribed: true, subscribers: subs.length, alreadySubscribed: false });
+  });
+
+  app.get("/api/social/admin/subscribers", async (_req: Request, res: Response) => {
+    const ctx = currentContext();
+    if (!ctx.uid) {
+      res.status(401).json({ code: "SIGN_IN_REQUIRED", error: "Please sign in first." });
+      return;
+    }
+    if (!ctx.isOwnerAdmin) {
+      res.status(403).json({ error: "Owner access only." });
+      return;
+    }
+    const founder = await ensureFounderFromOwner();
+    const prof = founder.pid ? await loadProfile(founder.pid) : null;
+    const subs = await loadSubs();
+    res.json({
+      founder: {
+        pid: founder.pid || null,
+        name: (prof && prof.name) || founder.name,
+        bio: (prof && prof.bio) || founder.bio,
+        followers: prof ? prof.followers.length : 0,
+      },
+      count: subs.length,
+      items: [...subs]
+        .sort((a, b) => (b.at || "").localeCompare(a.at || ""))
+        .slice(0, 500)
+        .map((s) => ({ name: s.name, email: s.email || "", at: s.at })),
+    });
   });
 
   // ---- Daily challenge ----------------------------------------------------------
@@ -559,8 +791,13 @@ export function registerSocialRoutes(app: Express): void {
     const ctx = currentContext();
     const me = ctx.uid ? pidOf(ctx.userKey) : null;
     const p = await loadProfile(pid);
+    const founder = await ensureFounderFromOwner();
+    const isOfficial = Boolean(founder.pid && pid === founder.pid);
+    const subs = isOfficial ? await loadSubs() : [];
     const feed = await loadFeed();
     const songs = feed.filter((i) => i.pid === pid);
+    const myEmail = ctx.email ? ctx.email.trim().toLowerCase() : "";
+    const myEmailKey = myEmail ? emailKey(myEmail) : "";
     res.json({
       pid,
       name: displayName(p, pid),
@@ -572,6 +809,15 @@ export function registerSocialRoutes(app: Express): void {
       totalLikes: songs.reduce((n, s) => n + s.likeCount, 0),
       followedByMe: me ? p.followers.includes(me) : false,
       isMe: me === pid,
+      isOfficial,
+      ...(isOfficial
+        ? {
+            subscribers: subs.length,
+            subscribedByMe: Boolean(
+              (me && subs.some((s) => s.pid === me)) || (myEmailKey && subs.some((s) => s.key === myEmailKey))
+            ),
+          }
+        : {}),
     });
   });
 

@@ -8,6 +8,12 @@ import { GoogleGenAI, type Interactions } from "@google/genai";
 import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
 import { registerPersonaRoutes } from "./server/personas.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
+import {
+  loadPublicLinks,
+  readStoredPublicLinks,
+  resolvePublicLinks,
+  saveStoredPublicLinks,
+} from "./server/publicLinks.ts";
 import { askAi } from "./server/ai.ts";
 import { registerClaudeConnector } from "./server/claudeConnector.ts";
 import { cleanActions, coverPrompt, HELPER_SCHEMA, helperInstruction, plainCoverIdea } from "./server/assistant.ts";
@@ -1160,11 +1166,30 @@ function buildSmartLocalScore(params: {
   lyrics?: string;
   instrumental: boolean;
 }): MusicalScore {
-  const presets: Record<SynthInstrumentStyle, { bpm: number; key: string; chords: string[]; kick: number[]; snare: number[]; hat: number[]; bass: number[] }> = {
+  const presets: Record<
+    SynthInstrumentStyle,
+    {
+      bpm: number;
+      key: string;
+      verseChords: string[];
+      preChords: string[];
+      chorusChords: string[];
+      bridgeChords: string[];
+      melodyPattern: number[];
+      kick: number[];
+      snare: number[];
+      hat: number[];
+      bass: number[];
+    }
+  > = {
     gospel: {
       bpm: 82,
       key: "F major",
-      chords: ["Fmaj7", "Dm9", "Bbmaj7", "C7sus4"],
+      verseChords: ["Fmaj9", "C/E", "Dm9", "Bbmaj7"],
+      preChords: ["Gm9", "F/A", "Bbmaj9", "C9sus4"],
+      chorusChords: ["Bbmaj9", "F/A", "Dm9", "C9sus4", "Fmaj9", "C/E", "Gm9", "C13"],
+      bridgeChords: ["Gm9", "Am7", "Bbmaj9", "Dm9"],
+      melodyPattern: [4, 5, 7, 5, -1, 4, 2, 0],
       kick: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0],
       snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
       hat: [1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 0],
@@ -1173,7 +1198,11 @@ function buildSmartLocalScore(params: {
     "nigerian-gospel": {
       bpm: 112,
       key: "D major",
-      chords: ["Dmaj9", "A", "Bm7", "Gmaj9"],
+      verseChords: ["Dmaj9", "A/C#", "Bm9", "Gmaj9"],
+      preChords: ["Em9", "D/F#", "Gmaj9", "Asus4"],
+      chorusChords: ["Dmaj9", "Gmaj9", "Bm9", "A11", "D/F#", "Gmaj9", "Em9", "A9"],
+      bridgeChords: ["Gmaj9", "A/C#", "Bm7", "Em9"],
+      melodyPattern: [4, 6, 7, 6, 4, 2, 4, -1],
       kick: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
       snare: [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1],
       hat: [1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1],
@@ -1182,7 +1211,11 @@ function buildSmartLocalScore(params: {
     neosoul: {
       bpm: 88,
       key: "Eb major",
-      chords: ["Ebmaj9", "Cm9", "Fm9", "Bb13"],
+      verseChords: ["Ebmaj9", "Bb/D", "Cm9", "Fm9"],
+      preChords: ["Abmaj9", "Eb/G", "Fm9", "Bb13"],
+      chorusChords: ["Abmaj9", "Gm7", "Cm9", "Bb13", "Ebmaj9", "Dbmaj9", "Fm9", "Bb9sus4"],
+      bridgeChords: ["Fm9", "Eb/G", "Abmaj9", "Bb13"],
+      melodyPattern: [2, 4, 6, 4, -1, 3, 2, 0],
       kick: [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0],
       snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
       hat: [1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0],
@@ -1191,7 +1224,11 @@ function buildSmartLocalScore(params: {
     afro: {
       bpm: 108,
       key: "G major",
-      chords: ["Gmaj7", "Em9", "Cmaj7", "D9"],
+      verseChords: ["Gmaj7", "D/F#", "Em9", "Cmaj7"],
+      preChords: ["Am9", "G/B", "Cmaj9", "Dsus4"],
+      chorusChords: ["Cmaj9", "D9", "Em9", "G/B", "Cmaj7", "Am9", "D11", "Gmaj7"],
+      bridgeChords: ["Em9", "Bm7", "Cmaj9", "D9"],
+      melodyPattern: [4, 2, 4, 5, 4, 2, 0, -1],
       kick: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
       snare: [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0],
       hat: [1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1],
@@ -1200,7 +1237,11 @@ function buildSmartLocalScore(params: {
     synthwave: {
       bpm: 112,
       key: "A minor",
-      chords: ["Am7", "Fmaj7", "C", "G6"],
+      verseChords: ["Am7", "G/B", "Fmaj7", "Em7"],
+      preChords: ["Dm9", "Fmaj7", "G6", "Esus4"],
+      chorusChords: ["Fmaj7", "G6", "Am9", "C/E", "Fmaj7", "G", "Em7", "Am7"],
+      bridgeChords: ["Dm9", "Am7", "Fmaj7", "G"],
+      melodyPattern: [0, 2, 4, 7, 5, 4, 2, 0],
       kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
       snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
       hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0],
@@ -1209,7 +1250,11 @@ function buildSmartLocalScore(params: {
     orchestral: {
       bpm: 76,
       key: "D minor",
-      chords: ["Dm9", "Bbadd9", "Fmaj7", "C"],
+      verseChords: ["Dm9", "A/C#", "Bbadd9", "C"],
+      preChords: ["Gm9", "Dm/F", "Ebadd9", "Asus4"],
+      chorusChords: ["Bbadd9", "C", "Dm9", "F/A", "Gm9", "Bbadd9", "Asus4", "Dm9"],
+      bridgeChords: ["Gm9", "F/A", "Bbadd9", "C9sus4"],
+      melodyPattern: [0, 2, 4, 5, 4, 2, 1, 0],
       kick: [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
       snare: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
       hat: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
@@ -1218,7 +1263,11 @@ function buildSmartLocalScore(params: {
     acoustic: {
       bpm: 92,
       key: "C major",
-      chords: ["Cadd9", "G", "Am7", "Fmaj7"],
+      verseChords: ["Cadd9", "G/B", "Am7", "Fmaj7"],
+      preChords: ["Dm7", "C/E", "Fmaj7", "Gsus4"],
+      chorusChords: ["Fmaj7", "C/E", "G6", "Am7", "Fmaj7", "Dm7", "Gsus4", "Cadd9"],
+      bridgeChords: ["Am7", "G/B", "Cadd9", "Fmaj7"],
+      melodyPattern: [2, 4, 5, 4, 2, 0, 2, -1],
       kick: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0],
       snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
       hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
@@ -1227,7 +1276,11 @@ function buildSmartLocalScore(params: {
     lofi: {
       bpm: 78,
       key: "Bb major",
-      chords: ["Bbmaj7", "Gm7", "Ebmaj7", "F7"],
+      verseChords: ["Bbmaj7", "Gm7", "Ebmaj7", "F7"],
+      preChords: ["Cm9", "Bb/D", "Ebmaj9", "F9sus4"],
+      chorusChords: ["Ebmaj9", "Dm7", "Gm9", "F13", "Bbmaj7", "Gm7", "Cm9", "F9"],
+      bridgeChords: ["Cm9", "F13", "Dm7", "Gm9"],
+      melodyPattern: [4, 2, 3, 2, 0, -1, 2, 4],
       kick: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0],
       snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
       hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
@@ -1236,7 +1289,11 @@ function buildSmartLocalScore(params: {
     pop: {
       bpm: 102,
       key: "G major",
-      chords: ["G", "D", "Em7", "Cadd9"],
+      verseChords: ["G", "D/F#", "Em7", "Cadd9"],
+      preChords: ["Am7", "G/B", "Cadd9", "Dsus4"],
+      chorusChords: ["Cadd9", "G/B", "D", "Em7", "Cadd9", "D", "G", "Em7"],
+      bridgeChords: ["Em7", "D", "Cadd9", "D"],
+      melodyPattern: [4, 4, 5, 4, 2, 0, 2, 4],
       kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
       snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
       hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
@@ -1250,14 +1307,15 @@ function buildSmartLocalScore(params: {
     bpm: params.bpmHint || p.bpm,
     key: p.key,
     sections: [
-      { name: "Intro", bars: 4, energy: 0.35, chords: p.chords, hasDrums: false, hasBass: true, hasMelody: false, hasArp: true },
-      { name: "Verse 1", bars: 8, energy: 0.55, chords: p.chords, hasDrums: true, hasBass: true, hasMelody: true, hasArp: false },
-      { name: "Chorus", bars: 8, energy: 0.88, chords: p.chords, hasDrums: true, hasBass: true, hasMelody: true, hasArp: true },
-      { name: "Bridge", bars: 4, energy: 0.65, chords: [...p.chords].reverse(), hasDrums: true, hasBass: true, hasMelody: false, hasArp: true },
-      { name: "Chorus", bars: 8, energy: 0.95, chords: p.chords, hasDrums: true, hasBass: true, hasMelody: true, hasArp: true },
-      { name: "Outro", bars: 4, energy: 0.3, chords: p.chords.slice(0, 2), hasDrums: false, hasBass: true, hasMelody: false, hasArp: true },
+      { name: "Intro", bars: 4, energy: 0.36, chords: p.verseChords, hasDrums: false, hasBass: true, hasMelody: true, hasArp: true },
+      { name: "Verse 1", bars: 8, energy: 0.56, chords: p.verseChords, hasDrums: true, hasBass: true, hasMelody: true, hasArp: false },
+      { name: "Pre-Chorus", bars: 4, energy: 0.74, chords: p.preChords, hasDrums: true, hasBass: true, hasMelody: true, hasArp: true },
+      { name: "Chorus", bars: 8, energy: 0.92, chords: p.chorusChords, hasDrums: true, hasBass: true, hasMelody: true, hasArp: true },
+      { name: "Bridge", bars: 4, energy: 0.7, chords: p.bridgeChords, hasDrums: true, hasBass: true, hasMelody: true, hasArp: true },
+      { name: "Chorus", bars: 8, energy: 0.96, chords: p.chorusChords, hasDrums: true, hasBass: true, hasMelody: true, hasArp: true },
+      { name: "Outro", bars: 4, energy: 0.32, chords: p.chorusChords.slice(0, 2), hasDrums: false, hasBass: true, hasMelody: true, hasArp: true },
     ],
-    melodyPattern: [],
+    melodyPattern: p.melodyPattern,
     kickPattern: p.kick,
     snarePattern: p.snare,
     hatPattern: p.hat,
@@ -1305,7 +1363,7 @@ async function composeScoreWithGemini(params: {
     params.instrumental
       ? "Instrumental only."
       : "Write concise singable lyrics with [Intro], [Verse 1], [Chorus], [Bridge], [Outro] tags if none provided.",
-    "Return 5-6 dynamic sections with rich genre-accurate chords (e.g. Fmaj7, Dm9, Bbmaj7, C7sus4) and 16-step groove arrays.",
+    "Return 5-6 dynamic sections (Intro, Verse, Pre-Chorus, Chorus, Bridge, Outro) with distinct rich chords + slash bass (e.g. Fmaj9, C/E, Dm9, Bbmaj7, C9sus4), an 8-note melodyPattern of scale indices 0..10 (-1 for rest), and 16-step groove arrays.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -1348,6 +1406,7 @@ async function composeScoreWithGemini(params: {
                 required: ["name", "bars", "energy", "chords", "hasDrums", "hasBass", "hasMelody", "hasArp"],
               },
             },
+            melodyPattern: { type: "array", items: { type: "integer" } },
             kickPattern: { type: "array", items: { type: "number" } },
             snarePattern: { type: "array", items: { type: "number" } },
             hatPattern: { type: "array", items: { type: "number" } },
@@ -1376,7 +1435,7 @@ async function composeScoreWithGemini(params: {
         bpm: detectedBpm || Math.max(60, Math.min(160, Number(parsed.bpm) || fallback.bpm)),
         key: parsed.key || fallback.key,
         sections: Array.isArray(parsed.sections) && parsed.sections.length > 0 ? parsed.sections : fallback.sections,
-        melodyPattern: [],
+        melodyPattern: Array.isArray(parsed.melodyPattern) && parsed.melodyPattern.length >= 4 ? parsed.melodyPattern : fallback.melodyPattern,
         kickPattern: Array.isArray(parsed.kickPattern) && parsed.kickPattern.length === 16 ? parsed.kickPattern : fallback.kickPattern,
         snarePattern: Array.isArray(parsed.snarePattern) && parsed.snarePattern.length === 16 ? parsed.snarePattern : fallback.snarePattern,
         hatPattern: Array.isArray(parsed.hatPattern) && parsed.hatPattern.length === 16 ? parsed.hatPattern : fallback.hatPattern,
@@ -1614,6 +1673,36 @@ app.get("/api/state", (_req: Request, res: Response) => {
     customSettings: state.customSettings,
     account: { signedIn: Boolean(ctx.uid), isGuest: ctx.isGuest, storage: storageBackendName() },
     engines: { lyriaOff: lyriaIsOff() },
+  });
+});
+
+app.get("/api/public-links", async (_req: Request, res: Response) => {
+  try {
+    await loadPublicLinks();
+  } catch {
+    // Fall back to cached or env defaults if storage lookup hiccups
+  }
+  res.json(resolvePublicLinks());
+});
+
+app.get("/api/admin/public-links", async (req: Request, res: Response) => {
+  const admin = await requireVerifiedAdmin(req, res);
+  if (!admin) return;
+  await loadPublicLinks();
+  res.json({
+    links: readStoredPublicLinks(),
+    effective: resolvePublicLinks(),
+  });
+});
+
+app.post("/api/admin/public-links", async (req: Request, res: Response) => {
+  const admin = await requireVerifiedAdmin(req, res);
+  if (!admin) return;
+  await loadPublicLinks();
+  const saved = saveStoredPublicLinks((req.body || {}) as Record<string, unknown>);
+  res.json({
+    links: saved,
+    effective: resolvePublicLinks(saved),
   });
 });
 

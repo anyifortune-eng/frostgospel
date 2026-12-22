@@ -1,5 +1,8 @@
 import {
   ArrowLeft,
+  BadgeCheck,
+  Bell,
+  BellRing,
   Flag,
   Heart,
   ListMusic,
@@ -37,6 +40,21 @@ interface CommunitySong {
   likedByMe?: boolean;
   audioUrl: string;
   ownerName?: string;
+  isOfficial?: boolean;
+}
+
+interface FounderInfo {
+  pid: string | null;
+  name: string;
+  bio: string;
+  followers: number;
+  songCount: number;
+  subscribers: number;
+  followedByMe: boolean;
+  subscribedByMe: boolean;
+  isMe: boolean;
+  youtubeUrl: string | null;
+  facebookUrl: string | null;
 }
 
 interface CommunityComment {
@@ -59,6 +77,9 @@ interface CommunityProfile {
   totalLikes: number;
   followedByMe: boolean;
   isMe: boolean;
+  isOfficial?: boolean;
+  subscribers?: number;
+  subscribedByMe?: boolean;
 }
 
 interface CommunityPlaylist {
@@ -136,6 +157,8 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
   const [playlists, setPlaylists] = useState<CommunityPlaylist[]>([]);
   const [openSongId, setOpenSongId] = useState<string | null>(null);
   const [profilePid, setProfilePid] = useState<string | null>(null);
+  const [founder, setFounder] = useState<FounderInfo | null>(null);
+  const [founderBusy, setFounderBusy] = useState<"follow" | "sub" | null>(null);
   const [challenge, setChallenge] = useState<ChallengeInfo | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [queue, setQueue] = useState<CommunitySong[]>([]);
@@ -178,6 +201,44 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
   }, [loadFeed, query]);
 
   useEffect(() => () => audioRef.current?.pause(), []);
+
+  const loadFounder = useCallback(() => {
+    void api<FounderInfo>("/api/social/founder").then(setFounder).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    loadFounder();
+  }, [loadFounder, signedIn]);
+
+  const toggleFollowFounder = async () => {
+    if (!founder?.pid) return;
+    if (!signedIn) return onRequireSignIn();
+    setFounderBusy("follow");
+    try {
+      const r = await api<{ following: boolean; followers: number }>(`/api/social/profiles/${founder.pid}/follow`, "POST");
+      setFounder((prev) => (prev ? { ...prev, followedByMe: r.following, followers: r.followers } : prev));
+      toast(r.following ? `Following ${founder.name}.` : `Unfollowed ${founder.name}.`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update follow.", "err");
+    } finally {
+      setFounderBusy(null);
+    }
+  };
+
+  const toggleSubscribeFounder = async () => {
+    if (!signedIn) return onRequireSignIn();
+    setFounderBusy("sub");
+    try {
+      const r = await api<{ subscribed: boolean; subscribers: number }>("/api/social/subscribe", "POST", {
+        subscribe: !founder?.subscribedByMe,
+      });
+      setFounder((prev) => (prev ? { ...prev, subscribedByMe: r.subscribed, subscribers: r.subscribers } : prev));
+      toast(r.subscribed ? "Subscribed for new songs and updates." : "Unsubscribed.");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update subscription.", "err");
+    } finally {
+      setFounderBusy(null);
+    }
+  };
 
   const loadChallenge = useCallback(() => {
     void api<ChallengeInfo>("/api/social/challenge").then(setChallenge).catch(() => undefined);
@@ -292,6 +353,97 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
               Songs shared by FrostGospel creators. Listen, like, comment, and follow your favourites.
             </p>
           </div>
+          {founder && tab !== "stats" && (
+            <section
+              className="rounded-xl border border-[#FFD67A]/25 bg-gradient-to-br from-[#17161B] to-[#0C1016] p-4 flex flex-wrap items-center gap-3.5"
+              aria-label="Official FrostGospel creator"
+            >
+              <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#FFD67A]/40 to-[#7DD3FC]/20 border border-[#FFD67A]/40 flex items-center justify-center text-sm font-bold text-white shrink-0">
+                {founder.name.slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => founder.pid && setProfilePid(founder.pid)}
+                    className={`font-display text-sm font-semibold text-white truncate ${founder.pid ? "hover:text-[#FFD67A]" : "cursor-default"}`}
+                  >
+                    {founder.name}
+                  </button>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#7DD3FC]">
+                    <BadgeCheck className="w-3.5 h-3.5" /> Official
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">{founder.bio}</p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[11px] text-slate-400">
+                  <span><b className="text-white">{founder.followers}</b> followers</span>
+                  <span><b className="text-white">{founder.subscribers}</b> subscribers</span>
+                  {founder.songCount > 0 && (
+                    <span><b className="text-white">{founder.songCount}</b> songs</span>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {founder.pid && !founder.isMe && (
+                  <button
+                    type="button"
+                    disabled={founderBusy === "follow"}
+                    onClick={() => void toggleFollowFounder()}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors disabled:opacity-60 ${
+                      founder.followedByMe
+                        ? "border border-[#7DD3FC]/40 text-[#7DD3FC] bg-[#7DD3FC]/10"
+                        : "bg-[#E6ECF5] text-[#0A0D12] hover:bg-[#7DD3FC]"
+                    }`}
+                  >
+                    {founder.followedByMe ? <UserCheck className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+                    {founder.followedByMe ? "Following" : "Follow"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={founderBusy === "sub"}
+                  onClick={() => void toggleSubscribeFounder()}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors disabled:opacity-60 ${
+                    founder.subscribedByMe
+                      ? "border border-[#FFD67A]/40 text-[#FFD67A] bg-[#FFD67A]/10"
+                      : "bg-[#FFD67A] text-[#0A0D12] hover:bg-white"
+                  }`}
+                >
+                  {founder.subscribedByMe ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+                  {founder.subscribedByMe ? "Subscribed" : "Subscribe"}
+                </button>
+                {founder.pid && (
+                  <button
+                    type="button"
+                    onClick={() => setProfilePid(founder.pid)}
+                    className="px-2.5 py-1.5 rounded-md border border-white/[0.1] text-xs text-slate-300 hover:text-white"
+                  >
+                    Profile
+                  </button>
+                )}
+                {founder.youtubeUrl && (
+                  <a
+                    href={founder.youtubeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-md border border-white/[0.1] text-xs text-slate-300 hover:text-white"
+                  >
+                    YouTube
+                  </a>
+                )}
+                {founder.facebookUrl && (
+                  <a
+                    href={founder.facebookUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-md border border-white/[0.1] text-xs text-slate-300 hover:text-white"
+                  >
+                    Facebook
+                  </a>
+                )}
+              </div>
+            </section>
+          )}
           {challenge && tab !== "stats" && (
             <section className="rounded-xl border border-[#7DD3FC]/30 bg-gradient-to-br from-[#101A28] to-[#0C1016] p-4" aria-label="Daily song challenge">
               <p className="text-[11px] font-medium text-[#7DD3FC]">Today's song challenge</p>
@@ -427,9 +579,11 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
                   <button
                     type="button"
                     onClick={() => setProfilePid(song.pid)}
-                    className="text-left text-[11px] text-slate-400 hover:text-[#7DD3FC] truncate"
+                    className="inline-flex items-center gap-1 text-left text-[11px] text-slate-400 hover:text-[#7DD3FC] truncate"
                   >
-                    {song.ownerName} · {timeAgo(song.publishedAt)}
+                    <span className="truncate">{song.ownerName}</span>
+                    {song.isOfficial && <BadgeCheck className="w-3 h-3 text-[#7DD3FC] shrink-0" />}
+                    <span className="shrink-0">· {timeAgo(song.publishedAt)}</span>
                   </button>
                   <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{song.stylePrompt}</p>
                   <div className="mt-auto flex items-center gap-3 pt-1.5 text-[11px] text-slate-400">
@@ -567,6 +721,19 @@ function ProfileHeader({
     }
   };
 
+  const subscribe = async () => {
+    if (!signedIn) return onRequireSignIn();
+    try {
+      const r = await api<{ subscribed: boolean; subscribers: number }>("/api/social/subscribe", "POST", {
+        subscribe: !p.subscribedByMe,
+      });
+      setP({ ...p, subscribedByMe: r.subscribed, subscribers: r.subscribers });
+      toast(r.subscribed ? "Subscribed for updates." : "Unsubscribed.");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update subscription.", "err");
+    }
+  };
+
   const save = async () => {
     try {
       const r = await api<{ name: string; bio: string }>("/api/social/profile", "PUT", {
@@ -620,36 +787,63 @@ function ProfileHeader({
             </div>
           ) : (
             <>
-              <h2 className="font-display text-lg font-semibold text-white truncate">{p.name}</h2>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="font-display text-lg font-semibold text-white truncate">{p.name}</h2>
+                {p.isOfficial && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#7DD3FC]">
+                    <BadgeCheck className="w-3.5 h-3.5" /> Official
+                  </span>
+                )}
+              </div>
               {p.bio && <p className="text-xs text-slate-400 mt-1">{p.bio}</p>}
               <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[11px] text-slate-400">
                 <span><b className="text-white">{p.songCount}</b> songs</span>
                 <span><b className="text-white">{p.followers}</b> followers</span>
+                {p.isOfficial && typeof p.subscribers === "number" && (
+                  <span><b className="text-white">{p.subscribers}</b> subscribers</span>
+                )}
                 <span><b className="text-white">{p.totalLikes}</b> likes</span>
                 <span><b className="text-white">{p.totalPlays}</b> plays</span>
               </div>
             </>
           )}
         </div>
-        {!editing &&
-          (p.isMe ? (
-            <button type="button" onClick={() => setEditing(true)} className="px-3 py-1.5 rounded-md border border-white/[0.1] text-xs text-slate-300 hover:text-white">
-              Edit profile
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void follow()}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium ${
-                p.followedByMe
-                  ? "border border-[#7DD3FC]/40 text-[#7DD3FC] bg-[#7DD3FC]/10"
-                  : "bg-[#E6ECF5] text-[#0A0D12] hover:bg-[#7DD3FC]"
-              }`}
-            >
-              {p.followedByMe ? <UserCheck className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
-              {p.followedByMe ? "Following" : "Follow"}
-            </button>
-          ))}
+        {!editing && (
+          <div className="flex flex-wrap items-center gap-2">
+            {p.isMe ? (
+              <button type="button" onClick={() => setEditing(true)} className="px-3 py-1.5 rounded-md border border-white/[0.1] text-xs text-slate-300 hover:text-white">
+                Edit profile
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void follow()}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium ${
+                  p.followedByMe
+                    ? "border border-[#7DD3FC]/40 text-[#7DD3FC] bg-[#7DD3FC]/10"
+                    : "bg-[#E6ECF5] text-[#0A0D12] hover:bg-[#7DD3FC]"
+                }`}
+              >
+                {p.followedByMe ? <UserCheck className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+                {p.followedByMe ? "Following" : "Follow"}
+              </button>
+            )}
+            {p.isOfficial && (
+              <button
+                type="button"
+                onClick={() => void subscribe()}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold ${
+                  p.subscribedByMe
+                    ? "border border-[#FFD67A]/40 text-[#FFD67A] bg-[#FFD67A]/10"
+                    : "bg-[#FFD67A] text-[#0A0D12] hover:bg-white"
+                }`}
+              >
+                {p.subscribedByMe ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+                {p.subscribedByMe ? "Subscribed" : "Subscribe"}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

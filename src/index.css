@@ -238,6 +238,9 @@ input[type="range"].studio-slider::-moz-range-thumb {
   min-width: 0;
   cursor: pointer;
 }
+.fg-window > * {
+  pointer-events: none;
+}
 .fg-window-frame {
   display: block;
   flex: none;

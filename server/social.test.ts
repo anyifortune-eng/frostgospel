@@ -224,6 +224,63 @@ async function main() {
   listen(steady(20), 180, again); again.start();
   assert.equal(listen(steady(20), 180, again), 1, "a second full listen can count again");
 
+  // Official creator Follow + Subscribe checks.
+  r = await call("alice", "POST", "/founder/claim", { name: "Fake" });
+  assert.equal(r.status, 403, "non-owner cannot claim official creator profile");
+  r = await call("admin", "POST", "/founder/claim", { name: "Fortune Anyi", bio: "Founder" });
+  assert.equal(r.status, 200);
+  const founderPid = r.json.pid;
+  assert.equal(founderPid, pidOf("u_admin"));
+
+  r = await call("bob", "POST", `/profiles/${founderPid}/follow`);
+  assert.equal(r.json.following, true);
+  assert.equal(r.json.followers, 1);
+
+  r = await call("bob", "POST", "/subscribe", { subscribe: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.subscribed, true);
+  assert.equal(r.json.subscribers, 1);
+
+  r = await call("", "POST", "/subscribe", { email: "bad-email" });
+  assert.equal(r.status, 400, "invalid email rejected");
+
+  r = await call("", "POST", "/subscribe", { email: "fan@example.test" });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.subscribed, true);
+  assert.equal(r.json.subscribers, 2);
+
+  r = await call("", "POST", "/subscribe", { email: "FAN@example.test" });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.alreadySubscribed, true);
+  assert.equal(r.json.subscribers, 2, "duplicate email does not double count");
+
+  r = await call("bob", "GET", "/founder");
+  assert.equal(r.status, 200);
+  assert.equal(r.json.followers, 1);
+  assert.equal(r.json.subscribers, 2);
+  assert.equal(r.json.followedByMe, true);
+  assert.equal(r.json.subscribedByMe, true);
+  assert.ok(!JSON.stringify(r.json).includes("fan@example.test"), "public founder endpoint never leaks subscriber emails");
+  assert.ok(!JSON.stringify(r.json).includes("u_admin"), "public founder endpoint never leaks account keys");
+
+  r = await call("", "GET", "/admin/subscribers");
+  assert.equal(r.status, 401, "guests cannot read subscribers");
+  r = await call("bob", "GET", "/admin/subscribers");
+  assert.equal(r.status, 403, "members cannot read subscribers");
+  r = await call("admin", "GET", "/admin/subscribers");
+  assert.equal(r.status, 200);
+  assert.equal(r.json.count, 2);
+  assert.ok(r.json.items.some((s: { email: string }) => s.email === "fan@example.test"));
+
+  r = await call("bob", "POST", "/subscribe", { subscribe: false });
+  assert.equal(r.json.subscribed, false);
+  assert.equal(r.json.subscribers, 1);
+
+  r = await call("bob", "GET", `/profiles/${founderPid}`);
+  assert.equal(r.json.isOfficial, true);
+  assert.equal(r.json.subscribers, 1);
+  assert.equal(r.json.subscribedByMe, false);
+
   console.log("All community and stats checks passed.");
 }
 

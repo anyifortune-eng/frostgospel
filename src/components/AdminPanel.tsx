@@ -135,6 +135,25 @@ export function AdminPanel({
   const [csValue, setCsValue] = useState("true");
   const [csCategory, setCsCategory] = useState("Growth");
 
+  const [linksDraft, setLinksDraft] = useState({
+    whatsappNumber: "",
+    donationUrl: "",
+    donationBankName: "",
+    donationAccountName: "",
+    donationAccountNumber: "",
+    facebookUrl: "",
+    youtubeUrl: "",
+  });
+  const [savingLinks, setSavingLinks] = useState(false);
+  const [founderAdmin, setFounderAdmin] = useState<{
+    followers: number;
+    subscribers: number;
+    name: string;
+    bio: string;
+    emails: string[];
+  } | null>(null);
+  const [claimingFounder, setClaimingFounder] = useState(false);
+
   const adminFirstName =
     authUser?.displayName?.split(" ")[0] || "Fortune";
 
@@ -161,6 +180,39 @@ export function AdminPanel({
       setStats(data.stats as AdminStats);
       setPromoCodes(Array.isArray(data.promoCodes) ? data.promoCodes : []);
       if (data.billing) onBillingChange(data.billing as BillingStatus);
+      const linksRes = await fetch("/api/admin/public-links", { headers });
+      if (linksRes.ok) {
+        const linksData = await readJsonResponse<{ links?: Partial<typeof linksDraft> }>(linksRes);
+        if (linksData.links) {
+          setLinksDraft({
+            whatsappNumber: linksData.links.whatsappNumber || "",
+            donationUrl: linksData.links.donationUrl || "",
+            donationBankName: linksData.links.donationBankName || "",
+            donationAccountName: linksData.links.donationAccountName || "",
+            donationAccountNumber: linksData.links.donationAccountNumber || "",
+            facebookUrl: linksData.links.facebookUrl || "",
+            youtubeUrl: linksData.links.youtubeUrl || "",
+          });
+        }
+      }
+      const subRes = await fetch("/api/social/admin/subscribers", { headers });
+      if (subRes.ok) {
+        const subData = await readJsonResponse<{
+          founder?: { name?: string; bio?: string; followers?: number };
+          count?: number;
+          items?: Array<{ email?: string }>;
+        }>(subRes);
+        const emails = Array.isArray(subData.items)
+          ? subData.items.map((x) => (x.email || "").trim()).filter(Boolean)
+          : [];
+        setFounderAdmin({
+          followers: subData.founder?.followers || 0,
+          subscribers: subData.count || 0,
+          name: subData.founder?.name || "Fortune Anyi",
+          bio: subData.founder?.bio || "",
+          emails,
+        });
+      }
     } catch (err) {
       setFeedback({
         type: "err",
@@ -979,6 +1031,168 @@ export function AdminPanel({
 
           {/* Dynamic Custom Settings (added by Admin AI or manually) */}
           <div className="lg:col-span-5 space-y-5">
+            <section className="p-5 rounded-xl bg-[#0F131B] border border-white/[0.08] space-y-3">
+              <div className="border-b border-white/[0.06] pb-2">
+                <h2 className="text-sm font-display font-semibold text-white">
+                  Donate, WhatsApp &amp; social links
+                </h2>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Saved in your database (never committed to GitHub).
+                </p>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSavingLinks(true);
+                  setFeedback(null);
+                  try {
+                    const headers = await getAuthBearerHeader();
+                    const res = await fetch("/api/admin/public-links", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", ...headers },
+                      body: JSON.stringify(linksDraft),
+                    });
+                    const out = await readJsonResponse<{ error?: string; links?: typeof linksDraft }>(res);
+                    if (!res.ok) throw new Error(out.error || "Could not save public links.");
+                    if (out.links) setLinksDraft(out.links);
+                    setFeedback({ type: "ok", text: "Donate, WhatsApp & social links saved live." });
+                  } catch (err) {
+                    setFeedback({
+                      type: "err",
+                      text: err instanceof Error ? err.message : "Could not save public links.",
+                    });
+                  } finally {
+                    setSavingLinks(false);
+                  }
+                }}
+                className="space-y-2.5"
+              >
+                <input
+                  type="text"
+                  value={linksDraft.whatsappNumber}
+                  onChange={(e) => setLinksDraft({ ...linksDraft, whatsappNumber: e.target.value })}
+                  placeholder="WhatsApp number (e.g. 0801 234 5678)"
+                  className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="url"
+                  value={linksDraft.donationUrl}
+                  onChange={(e) => setLinksDraft({ ...linksDraft, donationUrl: e.target.value })}
+                  placeholder="Online donation URL (https://...)"
+                  className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  value={linksDraft.donationBankName}
+                  onChange={(e) => setLinksDraft({ ...linksDraft, donationBankName: e.target.value })}
+                  placeholder="Bank name (optional, for direct transfer)"
+                  className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={linksDraft.donationAccountName}
+                    onChange={(e) => setLinksDraft({ ...linksDraft, donationAccountName: e.target.value })}
+                    placeholder="Account name"
+                    className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={linksDraft.donationAccountNumber}
+                    onChange={(e) => setLinksDraft({ ...linksDraft, donationAccountNumber: e.target.value })}
+                    placeholder="Account number"
+                    className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs font-mono text-white placeholder:text-slate-500"
+                  />
+                </div>
+                <input
+                  type="url"
+                  value={linksDraft.facebookUrl}
+                  onChange={(e) => setLinksDraft({ ...linksDraft, facebookUrl: e.target.value })}
+                  placeholder="Facebook URL (https://facebook.com/...)"
+                  className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="url"
+                  value={linksDraft.youtubeUrl}
+                  onChange={(e) => setLinksDraft({ ...linksDraft, youtubeUrl: e.target.value })}
+                  placeholder="YouTube URL (https://youtube.com/...)"
+                  className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                />
+                <button
+                  type="submit"
+                  disabled={savingLinks}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-[#FFD67A] hover:bg-white text-[#0A0D12] text-xs font-semibold disabled:opacity-50"
+                >
+                  {savingLinks && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Save public links
+                </button>
+              </form>
+            </section>
+
+            <section className="p-5 rounded-xl bg-[#0F131B] border border-white/[0.08] space-y-3">
+              <div>
+                <h2 className="text-sm font-display font-semibold text-white">
+                  Official creator &amp; subscribers
+                </h2>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Your verified profile appears at the top of Community for people to follow and subscribe.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg bg-[#090C11] border border-white/[0.07] p-3">
+                  <p className="text-[11px] text-slate-400">Followers</p>
+                  <p className="text-lg font-semibold text-white mt-0.5">{founderAdmin?.followers ?? 0}</p>
+                </div>
+                <div className="rounded-lg bg-[#090C11] border border-white/[0.07] p-3">
+                  <p className="text-[11px] text-slate-400">Subscribers</p>
+                  <p className="text-lg font-semibold text-white mt-0.5">{founderAdmin?.subscribers ?? 0}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={claimingFounder}
+                onClick={async () => {
+                  setClaimingFounder(true);
+                  setFeedback(null);
+                  try {
+                    const headers = await getAuthBearerHeader();
+                    const res = await fetch("/api/social/founder/claim", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", ...headers },
+                      body: JSON.stringify({}),
+                    });
+                    const data = await readJsonResponse<{ error?: string; name?: string }>(res);
+                    if (!res.ok) throw new Error(data.error || "Could not update official profile.");
+                    setFeedback({ type: "ok", text: `Official creator profile active for ${data.name || "you"}.` });
+                  } catch (err) {
+                    setFeedback({ type: "err", text: err instanceof Error ? err.message : "Could not update profile." });
+                  } finally {
+                    setClaimingFounder(false);
+                  }
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-white disabled:opacity-50"
+              >
+                {claimingFounder ? "Updating..." : "Link my account as official creator"}
+              </button>
+              {founderAdmin && founderAdmin.emails.length > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(founderAdmin.emails.join(", "));
+                      setFeedback({ type: "ok", text: `Copied ${founderAdmin.emails.length} subscriber email(s).` });
+                    } catch {
+                      setFeedback({ type: "err", text: "Could not copy emails." });
+                    }
+                  }}
+                  className="w-full py-2 px-3 rounded-lg border border-[#FFD67A]/30 text-xs font-medium text-[#FFD67A] hover:bg-[#FFD67A]/10"
+                >
+                  Copy subscriber emails ({founderAdmin.emails.length})
+                </button>
+              )}
+            </section>
+
             <section className="p-5 rounded-xl bg-[#0F131B] border border-white/[0.08] space-y-4">
               <h2 className="text-sm font-display font-semibold text-white">
                 Credits quick actions
