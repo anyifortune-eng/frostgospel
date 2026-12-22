@@ -8,6 +8,7 @@
  *
  * Loops follow the Studio's tempo (BPM) and key-based sounds follow its key.
  */
+import { getConcertPitch } from "./concertPitch.ts";
 import { peakNormalize, type MusicalKey } from "./studioAudio.ts";
 
 export type SoundCategory = "Drums" | "Percussion" | "Keys & Bass" | "FX" | "Grooves";
@@ -41,7 +42,7 @@ export function keyRootMidi(key: MusicalKey): number {
 }
 
 export function midiHz(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
+  return getConcertPitch() * Math.pow(2, (midi - 69) / 12);
 }
 
 /** Small seeded random generator (mulberry32), so sounds are repeatable. */

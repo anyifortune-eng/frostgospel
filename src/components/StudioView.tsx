@@ -21,6 +21,7 @@ import {
   Scissors,
   Send,
   SkipBack,
+  Settings,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -37,6 +38,11 @@ import type { SynthPresetId } from "../lib/keyboardSynth";
 import { cleanVoiceBuffer } from "../lib/voiceCleaner";
 import { tuneVoiceBuffer, type TuneOptions } from "../lib/pitchCorrect";
 import { TunePanel } from "./TunePanel";
+import { StudioSettingsPanel, type SettingsTab } from "./StudioSettings";
+import { setConcertPitch } from "../lib/concertPitch";
+import { dropLeadIn, estimateLatencySec, micErrorText, openMic, startTake, type Take } from "../lib/studioRecorder";
+import { loadStudioSettings, playClick, saveStudioSettings, type StudioSettings } from "../lib/studioSettings";
+import { loadStudioAudio, syncStudioAudio } from "../lib/studioStore";
 import type { SoundSpec } from "../lib/soundLibrary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readJsonResponse } from "../lib/safeJson";
@@ -52,7 +58,6 @@ import {
   MASTER_PROFILES,
   MUSICAL_KEYS,
   normalizeAudioBuffer,
-  playMetronomeClick,
   previewDrumHit,
   renderDrumPatternToBuffer,
   renderMixdownToWav,
@@ -139,7 +144,7 @@ const TIMELINE_HEADER_WIDTH = 212;
 interface SerializedStudioTrack {
   id: string;
   name: string;
-  source: "library" | "drums" | "loop";
+  source: StudioTrack["source"];
   color: string;
   gain: number;
   pan: number;
@@ -156,6 +161,10 @@ interface SerializedStudioTrack {
   presetName?: string;
   loopKind?: StudioLoopKind;
   sourceAudioUrl?: string;
+  keysNotes?: StudioTrack["keysNotes"];
+  keysInstrument?: string;
+  /** Where the audio is stored on this device (see lib/studioStore.ts). */
+  audioKey?: string;
 }
 
 interface StudioDraftSnapshot {
@@ -225,6 +234,14 @@ export function StudioView({
   const [bpm, setBpm] = useState(84);
   const [musicalKey, setMusicalKey] = useState<MusicalKey>("C");
   const [tuneOpen, setTuneOpen] = useState(false);
+  const [settings, setSettings] = useState<StudioSettings>(() => {
+    const saved = loadStudioSettings();
+    setConcertPitch(saved.a4);
+    return saved;
+  });
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  /** Beats left in the count-in, 0 when not counting. */
+  const [countIn, setCountIn] = useState(0);
   const [snapMode, setSnapMode] = useState<SnapMode>("beat");
   const [masterProfile, setMasterProfile] = useState<MasterProfileId>("warm-gospel");
   const [loopEnabled, setLoopEnabled] = useState(false);
@@ -279,10 +296,34 @@ export function StudioView({
   const metroTimerRef = useRef<number | null>(null);
   const nextMetroTimeRef = useRef(0);
   const metroBeatRef = useRef(0);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recChunksRef = useRef<Blob[]>([]);
+  const countInLeftRef = useRef(0);
   const recStreamRef = useRef<MediaStream | null>(null);
-  const recStartOffsetRef = useRef(0);
+  const recPhaseRef = useRef<"idle" | "starting" | "on" | "saving">("idle");
+  const takeRef = useRef<{ take: Take; offsetSec: number; leadSec: number } | null>(null);
+  const monitorRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+
+  // Saving audio on the device: a name for each piece of audio, and the library songs that need no copy.
+  const audioKeysRef = useRef(new WeakMap<AudioBuffer, string>());
+  const untouchedSongsRef = useRef(new WeakSet<AudioBuffer>());
+  const notLoadedRef = useRef<SerializedStudioTrack[]>([]);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const saveTurnRef = useRef(0);
+  const saveWarnedRef = useRef(false);
+
+  // Always the newest values, for timers that keep running while settings change.
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const metronomeOnRef = useRef(metronomeOn);
+  metronomeOnRef.current = metronomeOn;
+
+  const updateSettings = useCallback((patch: Partial<StudioSettings>) => {
+    const next = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
+    setConcertPitch(next.a4);
+    saveStudioSettings(next);
+    setSettings(next);
+  }, []);
 
   const tracksRef = useRef<StudioTrack[]>(tracks);
   tracksRef.current = tracks;
@@ -327,10 +368,10 @@ export function StudioView({
     (sec: number): number => {
       const clamped = Math.max(0, sec);
       if (snapMode === "off") return Math.round(clamped * 20) / 20;
-      const step = snapMode === "bar" ? (60 / bpm) * 4 : 60 / bpm;
+      const step = snapMode === "bar" ? (60 / bpm) * settings.beatsPerBar : 60 / bpm;
       return Math.max(0, Math.round(clamped / step) * step);
     },
-    [snapMode, bpm]
+    [snapMode, bpm, settings.beatsPerBar]
   );
 
   const pushUndo = useCallback(() => {
@@ -368,12 +409,14 @@ export function StudioView({
       window.clearInterval(metroTimerRef.current);
       metroTimerRef.current = null;
     }
+    countInLeftRef.current = 0;
+    setCountIn(0);
     setIsPlaying(false);
     setMeterLevel(0);
   }, []);
 
   const startPlaybackAt = useCallback(
-    async (startSec: number) => {
+    async (startSec: number, countInBeats = 0) => {
       stopPlayback();
       const ctx = await ensureAudioCtx();
       const masterBus = masterBusRef.current!;
@@ -381,7 +424,10 @@ export function StudioView({
       const currentTracks = tracksRef.current;
       const anySolo = currentTracks.some((t) => t.solo);
 
-      const now = ctx.currentTime;
+      const beatLen = 60 / bpm;
+      const clicksFrom = ctx.currentTime + (countInBeats > 0 ? 0.12 : 0);
+      // The song starts after the count-in.
+      const now = clicksFrom + countInBeats * beatLen;
       playStartCtxTimeRef.current = now;
       playStartOffsetRef.current = startSec;
 
@@ -421,20 +467,27 @@ export function StudioView({
         activeNodesRef.current.set(track.id, { source: src, ...chain });
       }
 
-      nextMetroTimeRef.current = now;
-      metroBeatRef.current = Math.floor(startSec / (60 / bpm));
+      // First click on the next whole beat, even when playback starts between two beats.
+      const firstBeat = Math.ceil(startSec / beatLen - 1e-6);
+      const firstBeatAt = now + firstBeat * beatLen - startSec;
+      countInLeftRef.current = countInBeats;
+      nextMetroTimeRef.current = countInBeats > 0 ? clicksFrom : firstBeatAt;
+      metroBeatRef.current = firstBeat;
       metroTimerRef.current = window.setInterval(() => {
         if (!audioCtxRef.current) return;
         const lookahead = 0.12;
-        const beatLen = 60 / bpm;
         while (nextMetroTimeRef.current < audioCtxRef.current.currentTime + lookahead) {
-          if (metronomeOn) {
-            playMetronomeClick(
-              audioCtxRef.current,
-              nextMetroTimeRef.current,
-              metroBeatRef.current % 4 === 0
-            );
+          const { beatsPerBar, clickSound, clickVolume } = settingsRef.current;
+          const click = (accent: boolean, volume: number) =>
+            playClick(audioCtxRef.current!, nextMetroTimeRef.current, accent, clickSound, volume);
+          if (countInLeftRef.current > 0) {
+            // The count-in is always heard, even with the metronome turned down.
+            click((countInBeats - countInLeftRef.current) % beatsPerBar === 0, Math.max(30, clickVolume));
+            countInLeftRef.current -= 1;
+            nextMetroTimeRef.current = countInLeftRef.current > 0 ? nextMetroTimeRef.current + beatLen : firstBeatAt;
+            continue;
           }
+          if (metronomeOnRef.current) click(metroBeatRef.current % beatsPerBar === 0, clickVolume);
           nextMetroTimeRef.current += beatLen;
           metroBeatRef.current += 1;
         }
@@ -451,6 +504,12 @@ export function StudioView({
       const tick = () => {
         if (!audioCtxRef.current) return;
         const elapsed = audioCtxRef.current.currentTime - playStartCtxTimeRef.current;
+        if (elapsed < 0) {
+          setCountIn(Math.max(1, Math.min(countInBeats, Math.ceil(-elapsed / beatLen))));
+          rafRef.current = requestAnimationFrame(tick);
+          return;
+        }
+        setCountIn(0);
         const nextPos = playStartOffsetRef.current + elapsed;
 
         if (analyserRef.current) {
@@ -463,7 +522,7 @@ export function StudioView({
           setMeterLevel(Math.min(1, peak * 1.4));
         }
 
-        if (nextPos >= loopEnd && currentTracks.length > 0 && !isRecording) {
+        if (nextPos >= loopEnd && currentTracks.length > 0 && recPhaseRef.current !== "on") {
           if (loopEnabled) {
             void startPlaybackAt(0);
             return;
@@ -478,7 +537,7 @@ export function StudioView({
       };
       rafRef.current = requestAnimationFrame(tick);
     },
-    [stopPlayback, ensureAudioCtx, bpm, metronomeOn, loopEnabled, isRecording]
+    [stopPlayback, ensureAudioCtx, bpm, loopEnabled]
   );
 
   useEffect(() => {
@@ -529,6 +588,7 @@ export function StudioView({
         if (!res.ok) throw new Error("Could not fetch audio file.");
         const arr = await res.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arr);
+        untouchedSongsRef.current.add(decoded);
         const peaks = extractPeaks(decoded, 160);
         const newTrack: StudioTrack = {
           id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -609,81 +669,107 @@ export function StudioView({
     }
   };
 
-  const handleToggleRecord = useCallback(async () => {
-    if (isRecording) {
-      mediaRecorderRef.current?.stop();
-      setIsRecording(false);
-      stopPlayback();
-      return;
+  const closeMic = useCallback(() => {
+    monitorRef.current?.disconnect();
+    monitorRef.current = null;
+    recStreamRef.current = null;
+    takeRef.current = null;
+    recPhaseRef.current = "idle";
+  }, []);
+
+  /** Stops recording and puts the take on the timeline, lined up with the song. */
+  const finishTake = useCallback(async () => {
+    const current = takeRef.current;
+    if (!current) return;
+    recPhaseRef.current = "saving";
+    setIsRecording(false);
+    stopPlayback();
+    setBusyLabel("Processing recording...");
+    try {
+      const ctx = await ensureAudioCtx();
+      const raw = await current.take.stop();
+      const buf = raw && dropLeadIn(ctx, raw, current.leadSec);
+      if (!buf) {
+        onToast("Stopped before the song started, so nothing was recorded.", "err");
+        return;
+      }
+      const vocalPreset = FX_PRESETS.find((p) => p.id === "gospel-vocal");
+      const newTrack: StudioTrack = {
+        id: `st_mic_${Date.now()}`,
+        name: `Vocal Take ${tracksRef.current.filter((t) => t.source === "mic").length + 1}`,
+        source: "mic",
+        color: "#F472B6",
+        gain: 1.0,
+        pan: 0,
+        muted: false,
+        solo: false,
+        armed: false,
+        offsetSec: current.offsetSec,
+        trimStartSec: 0,
+        durationSec: buf.duration,
+        fadeInSec: 0.02,
+        fadeOutSec: 0.05,
+        semitones: 0,
+        peaks: extractPeaks(buf, 160),
+        buffer: buf,
+        fx: vocalPreset ? { ...vocalPreset.fx } : { ...DEFAULT_FX },
+        presetName: vocalPreset?.name,
+      };
+      pushUndo();
+      setTracks((prev) => [...prev, newTrack]);
+      setSelectedId(newTrack.id);
+      onToast("Recorded vocal take added with Warm Gospel Vocal FX.");
+    } catch {
+      onToast("Could not decode recorded audio.", "err");
+    } finally {
+      closeMic();
+      setBusyLabel(null);
     }
+  }, [stopPlayback, ensureAudioCtx, onToast, pushUndo, closeMic]);
+
+  const handleToggleRecord = useCallback(async () => {
+    if (recPhaseRef.current === "on") return finishTake();
+    if (recPhaseRef.current !== "idle") return;
 
     setShowAddMenu(false);
-    if (!navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       onToast("Microphone recording is not supported in this browser.", "err");
       return;
     }
 
+    recPhaseRef.current = "starting";
+    const s = settingsRef.current;
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = await ensureAudioCtx();
+      stream = await openMic(s);
       recStreamRef.current = stream;
-      recChunksRef.current = [];
-      recStartOffsetRef.current = playheadSec;
-
-      const recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) recChunksRef.current.push(e.data);
-      };
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        recStreamRef.current = null;
-        const blob = new Blob(recChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-        if (blob.size < 200) return;
-        setBusyLabel("Processing recording...");
-        try {
-          const ctx = await ensureAudioCtx();
-          const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-          const vocalPreset = FX_PRESETS.find((p) => p.id === "gospel-vocal");
-          const newTrack: StudioTrack = {
-            id: `st_mic_${Date.now()}`,
-            name: `Vocal Take ${tracksRef.current.filter((t) => t.source === "mic").length + 1}`,
-            source: "mic",
-            color: "#F472B6",
-            gain: 1.0,
-            pan: 0,
-            muted: false,
-            solo: false,
-            armed: false,
-            offsetSec: recStartOffsetRef.current,
-            trimStartSec: 0,
-            durationSec: buf.duration,
-            fadeInSec: 0.02,
-            fadeOutSec: 0.05,
-            semitones: 0,
-            peaks: extractPeaks(buf, 160),
-            buffer: buf,
-            fx: vocalPreset ? { ...vocalPreset.fx } : { ...DEFAULT_FX },
-            presetName: vocalPreset?.name,
-          };
-          pushUndo();
-          setTracks((prev) => [...prev, newTrack]);
-          setSelectedId(newTrack.id);
-          onToast("Recorded vocal take added with Warm Gospel Vocal FX.");
-        } catch {
-          onToast("Could not decode recorded audio.", "err");
-        } finally {
-          setBusyLabel(null);
-        }
-      };
-
-      mediaRecorderRef.current = recorder;
-      recorder.start();
+      if (s.monitor) {
+        const monitor = ctx.createMediaStreamSource(stream);
+        monitor.connect(ctx.destination);
+        monitorRef.current = monitor;
+      }
+      const take = await startTake(ctx, stream);
+      const startSec = playheadSec;
       setIsRecording(true);
-      await startPlaybackAt(playheadSec);
-      onToast("Recording live microphone...");
-    } catch {
-      onToast("Microphone permission denied. Enable mic access in your browser.", "err");
+      await startPlaybackAt(startSec, s.countInBars * s.beatsPerBar);
+      const delaySec = s.latencyMs === null ? estimateLatencySec(ctx) : s.latencyMs / 1000;
+      takeRef.current = {
+        take,
+        offsetSec: startSec,
+        // Everything before the song started (count-in), plus the delay of this device, is cut off.
+        leadSec: playStartCtxTimeRef.current - take.startedAt + delaySec,
+      };
+      recPhaseRef.current = "on";
+      onToast(s.countInBars > 0 ? "Count-in... then sing." : "Recording live microphone...");
+    } catch (err) {
+      stream?.getTracks().forEach((t) => t.stop());
+      closeMic();
+      setIsRecording(false);
+      stopPlayback();
+      onToast(micErrorText(err), "err");
     }
-  }, [isRecording, stopPlayback, playheadSec, ensureAudioCtx, startPlaybackAt, onToast, pushUndo]);
+  }, [stopPlayback, playheadSec, ensureAudioCtx, startPlaybackAt, onToast, finishTake, closeMic]);
 
   const handleBounceDrums = async (overrideBpm = bpm, overrideBars = drumBars, overrideRows = drumRows) => {
     setBusyLabel("Rendering drum stem...");
@@ -1180,7 +1266,7 @@ export function StudioView({
   const handleNudgeSelected = useCallback(
     (direction: -1 | 1) => {
       if (!selectedTrack) return;
-      const stepSec = snapMode === "bar" ? (60 / bpm) * 4 : 60 / bpm;
+      const stepSec = snapMode === "bar" ? (60 / bpm) * settings.beatsPerBar : 60 / bpm;
       const nextOffset = Math.max(0, Math.round((selectedTrack.offsetSec + direction * stepSec) * 100) / 100);
       pushUndo();
       setTracks((prev) =>
@@ -1194,6 +1280,7 @@ export function StudioView({
     stopPlayback();
     pushUndo();
     setTracks([]);
+    notLoadedRef.current = [];
     setSelectedId(null);
     setPlayheadSec(0);
     setStatusNote(null);
@@ -1207,10 +1294,29 @@ export function StudioView({
   };
 
   useEffect(() => {
-    if (!isActive && isPlaying) {
-      stopPlayback();
-    }
-  }, [isActive, isPlaying, stopPlayback]);
+    if (isActive) return;
+    setSettingsTab(null);
+    // Leaving the Studio while recording keeps the take.
+    if (isRecording) void finishTake();
+    else if (isPlaying) stopPlayback();
+  }, [isActive, isPlaying, isRecording, stopPlayback, finishTake]);
+
+  // Closing the page in the middle of a recording would lose it, so the browser asks first.
+  useEffect(() => {
+    if (!isRecording) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isRecording]);
+
+  // Keep the playhead in view while the song plays.
+  useEffect(() => {
+    const el = timelineRef.current;
+    if (!el || !isPlaying || !settings.followPlayhead) return;
+    const x = playheadSec * zoomPxPerSec;
+    const room = el.clientWidth - TIMELINE_HEADER_WIDTH;
+    if (x > el.scrollLeft + room - 24 || x < el.scrollLeft) el.scrollLeft = Math.max(0, x - 24);
+  }, [playheadSec, isPlaying, zoomPxPerSec, settings.followPlayhead]);
 
   // Restore saved Studio session draft across page refreshes
   useEffect(() => {
@@ -1260,7 +1366,10 @@ export function StudioView({
         const rebuilt: StudioTrack[] = [];
         for (const item of savedTracks) {
           let buf: AudioBuffer | null = null;
-          if (item.source === "drums") {
+          if (item.audioKey) {
+            buf = await loadStudioAudio(item.audioKey).catch(() => null);
+            if (buf) audioKeysRef.current.set(buf, item.audioKey);
+          } else if (item.source === "drums") {
             buf = await renderDrumPatternToBuffer(
               draft.drumRows,
               draft.bpm || 84,
@@ -1274,12 +1383,17 @@ export function StudioView({
               draft.drumBars || 4
             );
           } else if (item.source === "library" && item.sourceAudioUrl && decodeCtx) {
-            const res = await fetch(item.sourceAudioUrl);
-            if (res.ok) {
-              buf = await decodeCtx.decodeAudioData(await res.arrayBuffer());
+            const res = await fetch(item.sourceAudioUrl).catch(() => null);
+            if (res?.ok) {
+              buf = await decodeCtx.decodeAudioData(await res.arrayBuffer()).catch(() => null);
+              if (buf) untouchedSongsRef.current.add(buf);
             }
           }
-          if (!buf) continue;
+          if (!buf) {
+            // For example no internet for a library song. Keep it in the save and try again next time.
+            notLoadedRef.current.push(item);
+            continue;
+          }
           rebuilt.push({
             id: item.id,
             name: item.name,
@@ -1303,11 +1417,17 @@ export function StudioView({
             presetName: item.presetName,
             loopKind: item.loopKind,
             sourceAudioUrl: item.sourceAudioUrl,
+            keysNotes: item.keysNotes,
+            keysInstrument: item.keysInstrument,
           });
         }
-        if (rebuilt.length > 0 && tracksRef.current.length === 0) {
-          setTracks(rebuilt);
-          setSelectedId(rebuilt[0].id);
+        if (rebuilt.length > 0) {
+          // Anything added while loading stays, after the saved tracks.
+          setTracks((prev) => [...rebuilt, ...prev]);
+          setSelectedId((prev) => prev ?? rebuilt[0].id);
+        }
+        if (notLoadedRef.current.length > 0) {
+          onToast(`${notLoadedRef.current.length} saved Studio track(s) could not load now. They will be tried again next time.`, "err");
         }
       } catch {
         // Ignore silent restore errors
@@ -1324,14 +1444,24 @@ export function StudioView({
     if (isRestoringDraftRef.current) return;
     const timer = window.setTimeout(() => {
       try {
+        // Library songs that were not changed load again from their link. Everything else is stored here.
+        const audio = new Map<string, AudioBuffer>();
+        const keyFor = (t: StudioTrack) => {
+          if (!t.buffer || (t.sourceAudioUrl && untouchedSongsRef.current.has(t.buffer))) return undefined;
+          let key = audioKeysRef.current.get(t.buffer);
+          if (!key) {
+            key = `a_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            audioKeysRef.current.set(t.buffer, key);
+          }
+          audio.set(key, t.buffer);
+          return key;
+        };
         const serializableTracks: SerializedStudioTrack[] = tracks
-          .filter(
-            (t): t is StudioTrack & { source: "drums" | "loop" | "library" } =>
-              t.source === "drums" ||
-              (t.source === "loop" && Boolean(t.loopKind)) ||
-              (t.source === "library" && Boolean(t.sourceAudioUrl))
-          )
+          .filter((t) => t.buffer)
           .map((t) => ({
+            audioKey: keyFor(t),
+            keysNotes: t.keysNotes,
+            keysInstrument: t.keysInstrument,
             id: t.id,
             name: t.name,
             source: t.source,
@@ -1361,15 +1491,34 @@ export function StudioView({
           drumPresetId,
           drumBars,
           drumRows,
-          tracks: serializableTracks,
+          tracks: [...serializableTracks, ...notLoadedRef.current],
         };
-        window.localStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify(snapshot));
+        const turn = ++saveTurnRef.current;
+        const keep = notLoadedRef.current.flatMap((t) => (t.audioKey ? [t.audioKey] : []));
+        // One save at a time, and only the newest one. Audio first, so the list never points at missing audio.
+        saveQueueRef.current = saveQueueRef.current.then(async () => {
+          if (turn !== saveTurnRef.current) return;
+          try {
+            await syncStudioAudio(audio, keep);
+            saveWarnedRef.current = false;
+          } catch {
+            if (audio.size > 0 && !saveWarnedRef.current) {
+              saveWarnedRef.current = true;
+              onToast("This device could not save your recordings (storage may be full). Export or Save your song before closing.", "err");
+            }
+          }
+          try {
+            window.localStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify(snapshot));
+          } catch {
+            // ignore storage quota failures
+          }
+        });
       } catch {
         // ignore storage quota failures
       }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [projectTitle, bpm, musicalKey, masterProfile, drumPresetId, drumBars, drumRows, tracks]);
+  }, [projectTitle, bpm, musicalKey, masterProfile, drumPresetId, drumBars, drumRows, tracks, onToast]);
 
   useEffect(() => {
     if (!initialBlueprint) return;
@@ -1537,13 +1686,17 @@ export function StudioView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isActive) return;
+      if (!isActive || settingsTab) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.code === "Space") {
         e.preventDefault();
-        if (isPlaying) stopPlayback();
+        if (recPhaseRef.current === "on") void finishTake();
+        else if (isPlaying) stopPlayback();
         else void startPlaybackAt(playheadSec);
+      } else if (e.key.toLowerCase() === "t" && !isRecording) {
+        e.preventDefault();
+        setSettingsTab("tuner");
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         handleUndo();
@@ -1579,10 +1732,13 @@ export function StudioView({
     stopPlayback,
     startPlaybackAt,
     selectedTrack,
+    settingsTab,
+    isRecording,
+    finishTake,
   ]);
 
   const timelineWidthPx = Math.max(760, Math.ceil(projectDurationSec * zoomPxPerSec));
-  const barSec = (60 / bpm) * 4;
+  const barSec = (60 / bpm) * settings.beatsPerBar;
   const rulerBars = useMemo(() => {
     const count = Math.ceil(projectDurationSec / barSec);
     return Array.from({ length: count + 1 }, (_, i) => i);
@@ -1617,7 +1773,7 @@ export function StudioView({
             </button>
             <button
               type="button"
-              onClick={() => (isPlaying ? stopPlayback() : void startPlaybackAt(playheadSec))}
+              onClick={() => (isRecording ? void finishTake() : isPlaying ? stopPlayback() : void startPlaybackAt(playheadSec))}
               title={isPlaying ? "Pause (Space)" : "Play (Space)"}
               aria-label={isPlaying ? "Pause" : "Play"}
               className={`h-9 w-9 rounded-full flex items-center justify-center transition-colors ${
@@ -1909,6 +2065,17 @@ export function StudioView({
 
           <button
             type="button"
+            onClick={() => setSettingsTab("tuner")}
+            disabled={isRecording}
+            title="Studio settings: tuner, metronome, microphone, timing"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-200 disabled:opacity-40 text-xs font-medium whitespace-nowrap shrink-0"
+          >
+            <Settings className="w-3.5 h-3.5 text-[#7DD3FC]" />
+            Settings
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowShortcuts((v) => !v)}
             title="Keyboard shortcuts"
             aria-label="Keyboard shortcuts"
@@ -1923,6 +2090,28 @@ export function StudioView({
         </div>
       </header>
 
+      {countIn > 0 && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center pointer-events-none" role="status" aria-label={`Count-in ${countIn}`}>
+          <div className="h-32 w-32 rounded-full bg-[#0A0D12]/90 border-2 border-rose-400 flex items-center justify-center text-6xl font-display font-semibold text-white tabular-nums">
+            {countIn}
+          </div>
+        </div>
+      )}
+
+      {settingsTab && (
+        <StudioSettingsPanel
+          tab={settingsTab}
+          settings={settings}
+          bpm={bpm}
+          metronomeOn={metronomeOn}
+          onTab={setSettingsTab}
+          onChange={updateSettings}
+          onMetronome={setMetronomeOn}
+          getAudioCtx={ensureAudioCtx}
+          onClose={() => setSettingsTab(null)}
+        />
+      )}
+
       {showShortcuts && (
         <div className="shrink-0 px-4 py-2.5 bg-[#101620] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-300">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono">
@@ -1932,6 +2121,7 @@ export function StudioView({
             <span><strong className="text-[#7DD3FC]">D</strong> Duplicate</span>
             <span><strong className="text-[#7DD3FC]">0</strong> Rewind</span>
             <span><strong className="text-[#7DD3FC]">M / S</strong> Mute / Solo</span>
+            <span><strong className="text-[#7DD3FC]">T</strong> Tuner</span>
             <span><strong className="text-[#7DD3FC]">Ctrl+Z</strong> Undo</span>
           </div>
           <button
@@ -2424,7 +2614,7 @@ export function StudioView({
                 )}
               </div>
             ) : (
-              <div className="flex-1 overflow-auto relative bg-[#090C11]">
+              <div ref={timelineRef} className="flex-1 overflow-auto relative bg-[#090C11]">
                 <div
                   style={{ width: timelineWidthPx + TIMELINE_HEADER_WIDTH }}
                   className="relative min-h-full flex flex-col"

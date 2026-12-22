@@ -1,3 +1,5 @@
+import { getConcertPitch } from "./concertPitch.ts";
+
 export interface StudioTrackFx {
   eqLow: number; // -12 to +12 dB @ 120Hz
   eqMid: number; // -12 to +12 dB @ 1kHz
@@ -301,7 +303,7 @@ const KEY_ROOT_MIDI: Record<MusicalKey, number> = {
 };
 
 function midiToHz(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
+  return getConcertPitch() * Math.pow(2, (midi - 69) / 12);
 }
 
 export function extractPeaksFromRange(

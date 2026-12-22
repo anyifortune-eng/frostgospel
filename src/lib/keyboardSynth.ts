@@ -4,6 +4,7 @@
  * supports Web MIDI, e.g. Chrome on Android/desktop) a real MIDI keyboard.
  * Everything is free and runs on the device.
  */
+import { getConcertPitch } from "./concertPitch.ts";
 
 export type SynthPresetId = "piano" | "organ" | "epiano" | "pad" | "bass" | "lead";
 
@@ -49,7 +50,7 @@ export function midiToName(midi: number): string {
 }
 
 export function midiToHz(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
+  return getConcertPitch() * Math.pow(2, (midi - 69) / 12);
 }
 
 export function isBlackKey(midi: number): boolean {

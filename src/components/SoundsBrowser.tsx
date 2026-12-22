@@ -2,6 +2,7 @@ import { Download, Loader2, Play, Plus, Search, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { saveBlob } from "../lib/download";
 import { SOUND_CATEGORIES, renderSound, searchSounds, type SoundCategory, type SoundSpec } from "../lib/soundLibrary";
+import { getConcertPitch } from "../lib/concertPitch";
 import { audioBufferToWavBlob, type MusicalKey } from "../lib/studioAudio";
 
 interface SoundsBrowserProps {
@@ -37,7 +38,7 @@ export function SoundsBrowser({ bpm, musicalKey, disabled, onAdd, onToast }: Sou
   );
 
   const getBuffer = async (spec: SoundSpec) => {
-    const cacheKey = `${spec.id}|${spec.kind === "loop" ? bpm : ""}|${spec.keyed ? musicalKey : ""}`;
+    const cacheKey = `${spec.id}|${spec.kind === "loop" ? bpm : ""}|${spec.keyed ? musicalKey : ""}|${getConcertPitch()}`;
     const hit = cacheRef.current.get(cacheKey);
     if (hit) return hit;
     const buf = await renderSound(spec.id, { bpm, key: musicalKey });

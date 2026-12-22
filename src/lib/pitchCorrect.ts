@@ -8,6 +8,8 @@
  * Works on ONE voice at a time. A full song or a choir has many notes at once, so it cannot be tuned this way.
  */
 
+import { getConcertPitch } from "./concertPitch.ts";
+
 export const NOTE_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"] as const;
 export type NoteName = (typeof NOTE_NAMES)[number];
 
@@ -38,7 +40,7 @@ const MIN_HZ = 70;
 const MAX_HZ = 1000;
 const HOP_SEC = 0.01;
 
-export const hzToMidi = (hz: number) => 69 + 12 * Math.log2(hz / 440);
+export const hzToMidi = (hz: number) => 69 + 12 * Math.log2(hz / getConcertPitch());
 
 /** Squared difference between the signal and itself `lag` samples later, centred on `mid`. */
 function difference(x: Float32Array, mid: number, win: number, lag: number): number {
@@ -60,9 +62,11 @@ function parabolicOffset(a: number, b: number, c: number): number {
 export async function detectPitch(
   mono: Float32Array,
   sampleRate: number,
-  pause?: () => Promise<void>
+  pause?: () => Promise<void>,
+  /** The tuner uses a longer window so it can hear low bass strings. */
+  { minHz = MIN_HZ, windowSec = 0.028, hopSec = HOP_SEC } = {}
 ): Promise<PitchTrack> {
-  const hop = Math.round(sampleRate * HOP_SEC);
+  const hop = Math.round(sampleRate * hopSec);
   const frames = Math.ceil(mono.length / hop);
   const hz = new Float32Array(frames);
 
@@ -76,9 +80,9 @@ export async function detectPitch(
   }
   const smallRate = sampleRate / dec;
   const minLag = Math.max(2, Math.floor(smallRate / MAX_HZ));
-  const maxLag = Math.ceil(smallRate / MIN_HZ);
-  const win = Math.round(smallRate * 0.028);
-  const fullWin = Math.round(sampleRate * 0.028);
+  const maxLag = Math.ceil(smallRate / minHz);
+  const win = Math.round(smallRate * windowSec);
+  const fullWin = Math.round(sampleRate * windowSec);
 
   let peak = 0;
   for (let i = 0; i < mono.length; i++) peak = Math.max(peak, Math.abs(mono[i]));

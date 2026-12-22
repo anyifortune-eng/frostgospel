@@ -83,6 +83,8 @@ Each one: small change, tests, browser check, HANDOFF update, push.
 4. ~~MIDI keyboard~~ DONE (2026-12-22): Studio > Keys (`src/lib/keyboardSynth.ts`, `src/components/KeysPanel.tsx`). Do not rebuild it. Upgraded 2026-12-22: play-along recording, piano-roll editing, MIDI import/export, Edit notes on keyboard tracks, instrument picker (`InstrumentPicker.tsx`, `PianoRoll.tsx`, `src/lib/midiFile.ts`).
 5. ~~Sample / Mashup~~ DONE (2026-12-22): song inspector > Edit & Tools > Sample & Mashup (`src/lib/sampleSlice.ts`, `src/components/SamplePanel.tsx`). Do not rebuild it.
 6. ~~Tune voice / pitch correction~~ DONE (2026-12-22): Studio clip toolbar "Tune voice" (`src/lib/pitchCorrect.ts`, `src/components/TunePanel.tsx`). Do not rebuild it. After any change run `npm run test:tune`.
+7. ~~Studio settings, tuner, timing test~~ DONE (2026-12-22): `src/components/StudioSettings.tsx`, `src/lib/studioSettings.ts`, `tuner.ts`, `studioRecorder.ts`, `concertPitch.ts`. Do not rebuild. Never go back to `getUserMedia({ audio: true })` for recording; use `openMic()`. After any change run `npm run test:studio`.
+8. ~~Recordings saved on the device~~ DONE (2026-12-22): `src/lib/studioStore.ts` plus the draft save/restore effects in `StudioView.tsx`. Never save the track list before its audio is stored.
 
 ## 5. If you get stuck
 Do not delete code to make errors go away. Write the exact error and what you tried into `HANDOFF.md` under "Not verified", push, and tell the owner in one sentence.
