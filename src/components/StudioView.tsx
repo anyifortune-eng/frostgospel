@@ -12,6 +12,7 @@ import {
   Mic,
   Music,
   Pause,
+  Piano,
   Play,
   Plus,
   Repeat,
@@ -30,6 +31,7 @@ import {
 } from "lucide-react";
 import { saveBlob } from "../lib/download";
 import { SoundsBrowser } from "./SoundsBrowser";
+import { KeysPanel } from "./KeysPanel";
 import { cleanVoiceBuffer } from "../lib/voiceCleaner";
 import type { SoundSpec } from "../lib/soundLibrary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -78,7 +80,7 @@ interface StudioViewProps {
 }
 
 type StudioRoom = "workbench" | "producer";
-type DockTab = "mixer" | "fx" | "drums" | "loops" | "sounds";
+type DockTab = "mixer" | "fx" | "drums" | "loops" | "sounds" | "keys";
 type SnapMode = "off" | "beat" | "bar";
 
 interface ProducerLogEntry {
@@ -717,12 +719,16 @@ export function StudioView({
   };
 
   /** Adds a sound from the Sounds tab as a new track at the start of the timeline. */
-  const handleAddSound = (spec: SoundSpec, buf: AudioBuffer) => {
+  const handleAddSound = (spec: SoundSpec, buf: AudioBuffer) =>
+    addBufferTrack(spec.keyed ? `${spec.name} (${musicalKey})` : spec.name, spec.color, buf);
+
+  /** Adds any rendered audio (Sounds tab, Keys takes) as a new track at the start of the timeline. */
+  const addBufferTrack = (name: string, color: string, buf: AudioBuffer) => {
     const newTrack: StudioTrack = {
       id: `st_snd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      name: spec.keyed ? `${spec.name} (${musicalKey})` : spec.name,
+      name,
       source: "loop",
-      color: spec.color,
+      color,
       gain: 0.85,
       pan: 0,
       muted: false,
@@ -2594,6 +2600,7 @@ export function StudioView({
                     { id: "drums", label: "Drums", icon: Drum },
                     { id: "loops", label: "Loops", icon: Music },
                     { id: "sounds", label: "Sounds", icon: Sparkles },
+                    { id: "keys", label: "Keys", icon: Piano },
                   ] as const
                 ).map((t) => {
                   const Icon = t.icon;
@@ -2902,6 +2909,10 @@ export function StudioView({
                     ))}
                   </div>
                 </div>
+              )}
+
+              {dockTab === "keys" && (
+                <KeysPanel bpm={bpm} disabled={Boolean(busyLabel)} onAdd={addBufferTrack} onToast={onToast} />
               )}
 
               {dockTab === "sounds" && (
