@@ -38,6 +38,11 @@ async function main() {
   assert.deepEqual(used(), [MAIN_MODEL, BACKUP_MODEL], "backup used at once");
   assert.equal(calls[1].params.generation_config, undefined);
 
+  let tries = 0;
+  behave = () => (++tries < 3 ? fail(503) : { output_text: "ok" });
+  await ask();
+  assert.deepEqual(used(), [MAIN_MODEL, BACKUP_MODEL, MAIN_MODEL], "both busy: one more round after a short wait");
+
   behave = () => fail(403);
   await assert.rejects(ask());
   assert.deepEqual(used(), [MAIN_MODEL], "wrong key: no pointless second try");

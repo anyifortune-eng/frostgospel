@@ -59,6 +59,8 @@ import {
   downloadUrl,
   isHostedUrl,
   isMediaHostConfigured,
+  checkMediaHost,
+  mediaProblem,
   uploadMedia,
 } from "./server/mediaHost.ts";
 import {
@@ -1673,6 +1675,9 @@ app.get("/api/state", (_req: Request, res: Response) => {
     customSettings: state.customSettings,
     account: { signedIn: Boolean(ctx.uid), isGuest: ctx.isGuest, storage: storageBackendName() },
     engines: { lyriaOff: lyriaIsOff() },
+    // Songs that cannot reach permanent storage are lost when the free server restarts, so people are told.
+    keepsSongs: !mediaProblem(),
+    ...(ctx.isOwnerAdmin && mediaProblem() ? { ownerNote: mediaProblem() } : {}),
   });
 });
 
@@ -3044,7 +3049,8 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
           `${score.style} instrumental · ${score.key} · ${score.bpm} BPM`,
         excludeStyles,
         lyrics: formattedLyrics,
-        instrumental: Boolean(instrumental),
+        // Honest label: when the voice was not available, this song has music only.
+        instrumental: vocalClips.length === 0,
         vocalGender,
         model: "frost-synth",
         mimeType: "audio/wav",
@@ -5231,8 +5237,9 @@ async function startServer() {
   }
   console.log(
     `Storage: ${backendName === "firestore" ? "Firestore (permanent)" : "local files in ./data (testing only)"}; ` +
-      `media: ${isMediaHostConfigured() ? "Cloudinary (permanent)" : "local disk (testing only)"}`
+      `media: ${isMediaHostConfigured() ? "Cloudinary (being checked)" : "local disk (testing only)"}`
   );
+  void checkMediaHost().then((bad) => (bad ? console.error(`SONGS ARE NOT BEING KEPT: ${bad}`) : console.log("Cloudinary works: songs and covers are kept for good.")));
   const shutdown = () => {
     void flushWrites().finally(() => process.exit(0));
   };

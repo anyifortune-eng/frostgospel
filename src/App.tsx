@@ -188,6 +188,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [lyriaOff, setLyriaOff] = useState(false);
+  const [saveWarning, setSaveWarning] = useState("");
   const [showHelper, setShowHelper] = useState(false);
   const [hfOn, setHfOn] = useState(() => hfToken() !== null);
   const [publicLinks, setPublicLinks] = useState<PublicLinks>(EMPTY_PUBLIC_LINKS);
@@ -289,8 +290,11 @@ export default function App() {
           settings?: AdminSettings;
           customSettings?: CustomSetting[];
           engines?: { lyriaOff?: boolean };
+          keepsSongs?: boolean;
+          ownerNote?: string;
         }>(res);
         setLyriaOff(data.engines?.lyriaOff === true);
+        setSaveWarning(data.keepsSongs === false ? data.ownerNote || "yes" : "");
         if (Array.isArray(data.workspaces) && data.workspaces.length > 0) {
           setWorkspaces(data.workspaces);
         }
@@ -1815,6 +1819,12 @@ export default function App() {
 
         {/* Main Viewport */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {saveWarning && (
+            <div role="alert" className="shrink-0 px-4 py-2 bg-amber-300 text-[#1B1302] text-xs font-medium leading-relaxed">
+              New songs may disappear from your Library for now. Download any song you want to keep.
+              {saveWarning !== "yes" && <span className="block font-normal">Only you, the owner, see this: {saveWarning}</span>}
+            </div>
+          )}
           {/* Desktop Context Top Bar (clean orientation across every room) */}
           <div className="hidden lg:flex h-12 shrink-0 px-6 bg-[#0C1016] border-b border-white/[0.07] items-center justify-between gap-4">
             <div className="flex items-center gap-2.5 min-w-0 text-xs">

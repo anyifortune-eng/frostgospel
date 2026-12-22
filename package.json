@@ -14,6 +14,7 @@
     "test:personas": "tsx server/personas.test.ts",
     "test": "npm run test:social && npm run test:personas && npm run test:master && npm run test:launch && npm run test:lyricvideo && npm run test:sounds && npm run test:voice && npm run test:keys && npm run test:sample && npm run test:midi && npm run test:tune && npm run test:studio && npm run test:harmony && npm run test:chords && npm run test:ai && npm run test:store && npm run test:newtools && npm run test:lyria && npm run test:free && npm run test:claude && npm run test:links",
     "test:links": "tsx server/publicLinks.test.ts",
+    "test:media": "tsx server/mediaHost.test.ts",
     "test:claude": "tsx server/claudeConnector.test.ts",
     "test:free": "tsx server/freeEngines.test.ts",
     "test:lyria": "tsx server/lyriaGate.test.ts",

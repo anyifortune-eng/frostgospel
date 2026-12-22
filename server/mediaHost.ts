@@ -19,6 +19,35 @@ export function isMediaHostConfigured(): boolean {
   return Boolean(CLOUD_NAME && API_KEY && API_SECRET);
 }
 
+/** Why songs cannot be kept for good, in plain words for the owner. Empty when all is well. Never contains a key. */
+let problem = "";
+export const mediaProblem = (): string => problem;
+
+function explain(message: string): string {
+  if (/cloud_name|cloud name/i.test(message)) {
+    return "CLOUDINARY_CLOUD_NAME in Render is not a real cloud name. Copy the short Cloud name from the Cloudinary API Keys page (small letters and numbers, no spaces).";
+  }
+  if (/api_key|signature|unauthor|401|disabled/i.test(message)) return "Cloudinary refused CLOUDINARY_API_KEY or CLOUDINARY_API_SECRET in Render. Copy both again from the Cloudinary API Keys page.";
+  return `Cloudinary did not accept a file: ${message.slice(0, 120)}`;
+}
+
+/** Asks Cloudinary at start whether the three values work, so a typing mistake shows at once, not after songs are lost. */
+export async function checkMediaHost(): Promise<string> {
+  if (!isMediaHostConfigured()) return (problem = "The three CLOUDINARY_ values are not set.");
+  if (!/^[a-z0-9_-]+$/i.test(CLOUD_NAME)) return (problem = explain("cloud_name"));
+  try {
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/ping`, {
+      headers: { Authorization: `Basic ${Buffer.from(`${API_KEY}:${API_SECRET}`).toString("base64")}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+    problem = res.ok ? "" : res.status >= 500 ? "" : explain(`${res.status} ${body.error?.message || ""}`);
+  } catch {
+    problem = ""; // no answer proves nothing; the next upload will tell
+  }
+  return problem;
+}
+
 function sign(params: Record<string, string>): string {
   const toSign = Object.keys(params)
     .sort()
@@ -64,8 +93,11 @@ export async function uploadMedia(params: {
     error?: { message?: string };
   };
   if (!res.ok || !body.secure_url || !body.public_id) {
-    throw new Error(body.error?.message || `Cloudinary upload failed (${res.status})`);
+    const message = body.error?.message || `Cloudinary upload failed (${res.status})`;
+    if (res.status < 500) problem = explain(message);
+    throw new Error(message);
   }
+  problem = "";
   return { url: body.secure_url, publicId: body.public_id, resourceType };
 }
 

@@ -36,7 +36,12 @@ const wrongKey = (status: number) => status === 401 || status === 403;
 export async function askAi(ai: GoogleGenAI, { job, thinking, timeoutMs, ...params }: AiJob) {
   const models = Date.now() < restUntil ? [BACKUP_MODEL] : [MAIN_MODEL, BACKUP_MODEL];
   let lastError: unknown;
-  for (const model of models) {
+  // Google's free models are sometimes all "busy" (503) for a moment. One more round after a short wait often works.
+  for (const [turn, model] of [...models, ...models].entries()) {
+    if (turn === models.length) {
+      if (statusOf(lastError) !== 503) break;
+      await new Promise((done) => setTimeout(done, 1500));
+    }
     const started = Date.now();
     try {
       const answer = await ai.interactions.create(
