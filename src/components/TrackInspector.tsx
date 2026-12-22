@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Scissors,
   Sliders,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -49,6 +50,8 @@ interface TrackInspectorProps {
       startTime?: string;
       endTime?: string;
       direction?: "extend" | "prepend";
+      /** Remaster only: 0 = same song with better sound, 100 = very different. */
+      different?: number;
       outputFormat?: OutputFormat;
     }
   ) => Promise<void>;
@@ -93,6 +96,7 @@ export function TrackInspector({
   const [startTime, setStartTime] = useState("0:30");
   const [endTime, setEndTime] = useState("0:45");
   const [instruction, setInstruction] = useState("");
+  const [different, setDifferent] = useState(20);
   const [editFormat, setEditFormat] = useState<OutputFormat>(track.format);
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(track.title);
@@ -114,7 +118,7 @@ export function TrackInspector({
   const handleRunEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     setEditError(null);
-    if (!instruction.trim()) {
+    if (!instruction.trim() && editType !== "remaster") {
       setEditError("Enter instructions describing how to edit or extend the song.");
       return;
     }
@@ -125,6 +129,7 @@ export function TrackInspector({
         startTime: editType === "inpaint" ? startTime.trim() : undefined,
         endTime: editType === "inpaint" ? endTime.trim() : undefined,
         direction: editType === "extend" ? direction : undefined,
+        different: editType === "remaster" ? different : undefined,
         outputFormat: editFormat,
       });
       setInstruction("");
@@ -482,6 +487,7 @@ export function TrackInspector({
                       { id: "stem", label: "Stems / remix", icon: Sliders },
                       { id: "lyrics", label: "Edit lyrics", icon: Copy },
                       { id: "cover", label: "Make a cover", icon: Mic2 },
+                      { id: "remaster", label: "Remaster", icon: Sparkles },
                     ] as const
                   ).map((item) => {
                     const Icon = item.icon;
@@ -559,6 +565,35 @@ export function TrackInspector({
                   </div>
                 )}
 
+                {editType === "remaster" && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="remaster-different" className="flex items-center justify-between text-xs text-slate-300">
+                      <span>How different should it be?</span>
+                      <span className="font-mono text-[#7DD3FC]">{different}%</span>
+                    </label>
+                    <input
+                      id="remaster-different"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={different}
+                      onChange={(e) => setDifferent(parseInt(e.target.value, 10))}
+                      className="studio-slider w-full h-7"
+                    />
+                    <p aria-live="polite" className="text-[11px] text-slate-400 leading-relaxed">
+                      {different <= 15
+                        ? "Same song, cleaner and fuller sound."
+                        : different <= 45
+                        ? "Same song, with richer instruments and singing."
+                        : different <= 75
+                        ? "Same melody and words, with a refreshed arrangement."
+                        : "Same words and chorus. Most of the music may change."}{" "}
+                      The AI makes a new recording, so small details can change. Your original song is kept.
+                    </p>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <label htmlFor="edit-instruction" className="text-xs text-slate-300">
                     {editType === "extend"
@@ -567,6 +602,8 @@ export function TrackInspector({
                       ? "What should replace this section?"
                       : editType === "stem"
                       ? "Describe the stem change"
+                      : editType === "remaster"
+                      ? "Anything to improve? (optional)"
                       : editType === "cover"
                       ? "What new style should this song be re-recorded in?"
                       : "New or updated lyrics"}
@@ -583,6 +620,8 @@ export function TrackInspector({
                         ? "Replace the synth lead with an expressive Hammond B3 organ solo..."
                         : editType === "stem"
                         ? "Add stacked choir harmonies in the final chorus or isolate the lead vocal..."
+                        : editType === "remaster"
+                        ? "Clearer lead vocal, warmer bass, bigger choir..."
                         : editType === "cover"
                         ? "Afrobeats with talking drum and bright guitar, call-and-response vocals..."
                         : "Enter the revised lyrics to sing over the same arrangement..."

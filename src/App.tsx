@@ -778,6 +778,7 @@ export default function App() {
       startTime?: string;
       endTime?: string;
       direction?: "extend" | "prepend";
+      different?: number;
       outputFormat?: OutputFormat;
     }
   ) => {

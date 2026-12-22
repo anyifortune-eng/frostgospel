@@ -8,7 +8,7 @@ import { GoogleGenAI } from "@google/genai";
 import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
 import { registerPersonaRoutes } from "./server/personas.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
-import { buildEditPrompt, EDIT_KINDS, type EditKind } from "./server/editPrompts.ts";
+import { buildEditPrompt, EDIT_KINDS, editedTitle, type EditKind } from "./server/editPrompts.ts";
 import {
   renderScoreToWav,
   type MusicalScore,
@@ -4334,7 +4334,7 @@ app.post("/api/tracks/:id/edit", async (req: Request, res: Response) => {
     const outputFormat: "mp3" | "wav" =
       req.body?.outputFormat === "wav" ? "wav" : source.format;
 
-    if (!instruction) {
+    if (!instruction && editType !== "remaster") {
       res.status(400).json({ error: "Please describe the edit you want to apply." });
       return;
     }
@@ -4343,6 +4343,7 @@ app.post("/api/tracks/:id/edit", async (req: Request, res: Response) => {
       startTime,
       endTime,
       direction,
+      different: readPercent(req.body?.different, 20),
     });
 
     const interaction = await mediaBetaAi.interactions.create({
@@ -4373,19 +4374,10 @@ app.post("/api/tracks/:id/edit", async (req: Request, res: Response) => {
     ensureStorageDirs();
     fs.writeFileSync(path.join(AUDIO_DIR, audioFile), audioBuffer);
 
-    const suffix =
-      editType === "extend"
-        ? " (Extended)"
-        : editType === "inpaint"
-        ? " (Edited)"
-        : editType === "stem"
-        ? " (Remix)"
-        : " (New Lyrics)";
-    const baseTitle = source.title.replace(/\s*\((Extended|Edited|Remix|New Lyrics)\)$/i, "");
     const nextTitle =
       typeof req.body?.newTitle === "string" && req.body.newTitle.trim()
         ? req.body.newTitle.trim().slice(0, 80)
-        : `${baseTitle}${suffix}`;
+        : editedTitle(source.title, editType);
 
     const updatedTrack: StoredTrack = {
       ...source,

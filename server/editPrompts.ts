@@ -1,11 +1,52 @@
-export type EditKind = "extend" | "inpaint" | "stem" | "lyrics" | "cover";
-export const EDIT_KINDS: EditKind[] = ["extend", "inpaint", "stem", "lyrics", "cover"];
+export type EditKind = "extend" | "inpaint" | "stem" | "lyrics" | "cover" | "remaster";
+export const EDIT_KINDS: EditKind[] = ["extend", "inpaint", "stem", "lyrics", "cover", "remaster"];
+
+const TITLE_ENDING: Record<EditKind, string> = {
+  extend: "Extended",
+  inpaint: "Edited",
+  stem: "Remix",
+  lyrics: "New Lyrics",
+  cover: "Cover",
+  remaster: "Remaster",
+};
+
+/** "My Song (Cover)" remastered becomes "My Song (Remaster)", not "My Song (Cover) (Remaster)". */
+export function editedTitle(title: string, kind: EditKind): string {
+  const base = title.replace(new RegExp(`\\s*\\((${Object.values(TITLE_ENDING).join("|")})\\)$`, "i"), "");
+  return `${base} (${TITLE_ENDING[kind]})`;
+}
+
+/** How far a remaster may move away from the original. */
+function remasterText(different: number): string {
+  if (different <= 15) {
+    return (
+      "Change nothing musical: keep the same melody, lyrics, singer, instruments, arrangement, tempo and key. " +
+      "Only make the sound cleaner, fuller and better balanced."
+    );
+  }
+  if (different <= 45) {
+    return (
+      "Keep the same melody, lyrics, singer, tempo, key and structure. " +
+      "Use richer, more natural versions of the same instruments and a more expressive vocal performance."
+    );
+  }
+  if (different <= 75) {
+    return (
+      "Keep the same melody, lyrics, key and structure, and stay in the same genre. " +
+      "Refresh the arrangement with new instrument parts, new backing vocals and stronger dynamics."
+    );
+  }
+  return (
+    "Keep the lyrics and the main chorus melody so the song is still recognisable, and stay in the same genre. " +
+    "Everything else may be new: arrangement, instruments, groove and vocal delivery."
+  );
+}
 
 /** Turns what the person typed into the instruction sent to the music model. */
 export function buildEditPrompt(
   kind: EditKind,
   instruction: string,
-  opts: { startTime?: string; endTime?: string; direction?: "extend" | "prepend" } = {}
+  opts: { startTime?: string; endTime?: string; direction?: "extend" | "prepend"; different?: number } = {}
 ): { prompt: string; summary: string } {
   switch (kind) {
     case "extend":
@@ -33,5 +74,14 @@ export function buildEditPrompt(
           `song structure and lyrics, but change the arrangement, instruments and vocal delivery to: ${instruction}`,
         summary: `Cover: ${instruction.slice(0, 60)}`,
       };
+    case "remaster": {
+      const different = opts.different ?? 20;
+      return {
+        prompt:
+          "Make a new, higher quality recording of this exact song, from the first bar to the last, at the same length. " +
+          `${remasterText(different)}${instruction ? ` Also: ${instruction}` : ""}`,
+        summary: `Remaster (${different}% different)`,
+      };
+    }
   }
 }

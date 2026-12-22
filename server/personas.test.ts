@@ -4,7 +4,7 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import { requestContext, flushWrites } from "./store.ts";
 import { registerPersonaRoutes, PERSONA_LIMIT } from "./personas.ts";
-import { buildEditPrompt, EDIT_KINDS } from "./editPrompts.ts";
+import { buildEditPrompt, EDIT_KINDS, editedTitle } from "./editPrompts.ts";
 import { personaToComposerPatch } from "../src/lib/persona.ts";
 
 const app = express();
@@ -68,7 +68,20 @@ async function main() {
   assert.match(c.prompt, /afrobeats, talking drum/);
   assert.equal(buildEditPrompt("extend", "bridge", { direction: "prepend" }).summary, "Prepended intro");
   assert.match(buildEditPrompt("inpaint", "x", { startTime: "0:10", endTime: "0:20" }).prompt, /^Between 0:10 and 0:20/);
-  console.log("All persona and cover checks passed.");
+  // Remaster: 0 is a real choice, each level asks for more change, and the note is optional.
+  const levels = [0, 30, 60, 100].map((different) => buildEditPrompt("remaster", "", { different }).prompt);
+  assert.equal(new Set(levels).size, 4);
+  assert.match(levels[0], /Change nothing musical/);
+  assert.match(levels[3], /Everything else may be new/);
+  for (const p of levels) assert.ok(/lyrics/.test(p) && !p.includes("Also:"));
+  const rem = buildEditPrompt("remaster", "warmer bass", { different: 0 });
+  assert.match(rem.prompt, /Also: warmer bass$/);
+  assert.equal(rem.summary, "Remaster (0% different)");
+  assert.equal(editedTitle("Grace", "cover"), "Grace (Cover)");
+  assert.equal(editedTitle("Grace (Cover)", "remaster"), "Grace (Remaster)");
+  assert.equal(editedTitle("Grace (Live)", "remaster"), "Grace (Live) (Remaster)");
+  assert.equal(editedTitle("Grace (New Lyrics)", "extend"), "Grace (Extended)");
+  console.log("All persona, cover and remaster checks passed.");
 }
 main()
   .then(async () => { await flushWrites(); server.close(); process.exit(0); })

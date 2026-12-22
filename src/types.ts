@@ -10,7 +10,7 @@ export type ModelChoice = "lyria-4" | "lyria-3-clip-preview" | "frost-synth";
 
 export type ImageModelChoice = "lyria-3.5" | "lyria-3-clip-preview";
 
-export type EditType = "extend" | "inpaint" | "stem" | "lyrics" | "cover";
+export type EditType = "extend" | "inpaint" | "stem" | "lyrics" | "cover" | "remaster";
 
 export type PlanTier = "free" | "pro_weekly";
 
