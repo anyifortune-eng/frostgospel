@@ -114,3 +114,10 @@ Gemini's free plan covers text only. Songs with Lyria and AI covers need Google 
 
 ## Free engines
 Songs and covers from Hugging Face are called from the visitor's browser only, never from our server and never with a key of ours in the browser. If a page stops working, add another to the lists in `src/lib/freeSinger.ts`. Heavy work on the server must run in a worker, or Render restarts the site.
+
+## Working together (Claude and Google AI Studio's Gemini), asked for by Fortune on 22 Dec 2026
+GitHub `main` is the one true copy. Only one AI edits at a time.
+1. Start: pull from GitHub (AI Studio: GitHub icon > "Pull changes to Google AI Studio"). Read the newest lines of HANDOFF.md.
+2. Finish: `npx tsc --noEmit`, `npx vite build`, `npm test`, update HANDOFF.md (and `public/guide.md` if a button changed), then push to `main`. Never leave finished work only in AI Studio.
+3. Publish both homes after a push: Render > Manual Deploy > Deploy latest commit (frostgospel.com, the real site), then AI Studio > Publish > Republish (frostgospel.ai.studio, the old address with its own separate accounts and songs).
+4. Check `/api/state` on frostgospel.com: `"keepsSongs":true` and `"storage":"firestore"`.
