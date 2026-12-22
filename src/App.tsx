@@ -30,6 +30,7 @@ import { HelperChat, HelperIcon } from "./components/HelperChat";
 import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
 import { connectHf, disconnectHf, finishHf, hfToken } from "./lib/hfSignIn";
 import type { HelperAction } from "../server/assistant";
+import type { SharedSong } from "../server/claudeConnector";
 import { BillingModal } from "./components/BillingModal";
 import { LaunchReminder } from "./components/LaunchReminder";
 import { ProComingSoon } from "./components/ProComingSoon";
@@ -231,6 +232,38 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A song sent from Claude (server/claudeConnector.ts): fill the boxes. The person presses the button themselves.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("song");
+    if (!id) return;
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.setItem("fg_entered", "1");
+    pendingTemplateTargetRef.current = "create";
+    void fetch(`/api/shared-song/${encodeURIComponent(id)}`)
+      .then(async (res) => {
+        const song = await readJsonResponse<SharedSong & { error?: string }>(res);
+        if (!res.ok) throw new Error(song.error);
+        setComposer((prev) => ({
+          ...prev,
+          mode: "custom",
+          model: "ace-step",
+          outputFormat: "mp3",
+          title: song.title,
+          stylePrompt: song.style,
+          lyrics: song.lyrics,
+          excludeStyles: song.avoid,
+          vocalGender: song.singer,
+          instrumental: song.instrumental,
+          durationTarget: `${song.seconds} seconds`,
+        }));
+        setNav("create");
+        showToast(`"${song.title}" arrived from Claude. Press Create Custom Song to have it sung.`);
+      })
+      .catch((err) => showToast((err instanceof Error && err.message) || "The song from Claude could not be opened. Please open the link again.", "err"));
+    // Runs once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Load this person's studio. Runs again when they sign in or out, because each
   // account (and each guest device) has its own tracks, credits and plan.
   const studioOwnerKey = authReady ? authUser?.uid || "guest" : null;
@@ -328,7 +361,8 @@ export default function App() {
         const alreadyInSession =
           typeof window !== "undefined" &&
           window.sessionStorage.getItem("fg_entered") === "1";
-        setEntryPhase(user && alreadyInSession ? "app" : "landing");
+        // Someone who came from a Claude link and is not signed in goes straight to the sign-in page.
+        setEntryPhase(user && alreadyInSession ? "app" : !user && pendingTemplateTargetRef.current ? "auth" : "landing");
       }
       if (user) {
         void syncUserProfile(user).catch(() => {});

@@ -9,6 +9,7 @@ import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/so
 import { registerPersonaRoutes } from "./server/personas.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
 import { askAi } from "./server/ai.ts";
+import { registerClaudeConnector } from "./server/claudeConnector.ts";
 import { cleanActions, coverPrompt, HELPER_SCHEMA, helperInstruction, plainCoverIdea } from "./server/assistant.ts";
 import { renderScoreInWorker } from "./server/synthRender.ts";
 import {
@@ -898,6 +899,8 @@ app.use(
     },
   })
 );
+
+registerClaudeConnector(app, process.env.RENDER === "true" ? "https://frostgospel.com" : process.env.SITE_URL || "https://frostgospel.ai.studio");
 
 // Tells Hugging Face who we are when a person presses "Connect Hugging Face" (src/lib/hfSignIn.ts). No secret is involved.
 app.get("/.well-known/oauth-cimd", (req: Request, res: Response) => {

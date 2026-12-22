@@ -230,6 +230,8 @@ export function LandingPage({
             <a href="#songs" className="hover:text-white">Starter songs</a>
             <a href="#price" className="hover:text-white">Price</a>
             <a href="#questions" className="hover:text-white">Questions</a>
+            <a href="/guide.html" className="hover:text-white">Guide</a>
+            <a href="/guide.html#use-frostgospel-from-claude" className="hover:text-white">Use it from Claude</a>
           </nav>
           <button type="button" onClick={handlePrimaryEntry} className="fg-btn-quiet">
             {authUser ? "Open the studio" : "Sign in"}
@@ -362,8 +364,7 @@ export function LandingPage({
             </p>
             <p className="mt-4 text-[17px] text-[#C9D5EC]">
               Write to him at{" "}
-              <a href="/guide.html" className="hover:text-white">Guide</a>
-            <a href="mailto:anyifortune33@gmail.com" className="fg-link font-semibold text-[#FFD67A]">
+              <a href="mailto:anyifortune33@gmail.com" className="fg-link font-semibold text-[#FFD67A]">
                 anyifortune33@gmail.com
               </a>
             </p>

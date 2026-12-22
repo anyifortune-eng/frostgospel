@@ -58,6 +58,19 @@ Press **Ask the AI helper** on a computer or **Ask AI** on a phone, then type wh
 
 It cannot delete, share, record, pay or change your account. For those, it tells you which button to press. It is an AI, so check what it writes.
 
+## Use FrostGospel from Claude
+
+If you use Claude (claude.ai), you can add FrostGospel to it. Then you chat about the song you want, and Claude writes it and sends it into FrostGospel. It is free, and Claude's free plan has room for one added connector.
+
+1. In Claude, open **Customize**, then **Connectors**.
+2. Press **Add custom connector**.
+3. Name: `FrostGospel`. Address: `https://frostgospel.ai.studio/mcp`. If it asks about sign-in, choose **No sign-in**.
+4. Press **Add**.
+5. In a new chat, type for example: "Use FrostGospel to write a highlife song thanking God for my mother."
+6. Claude gives you a link. Open it and press **Create Custom Song**.
+
+Claude cannot see your FrostGospel account, songs or recordings. Anyone who has a song link can read the words, and the link works for 30 days. If the first try is slow, the free server was asleep: try again after a minute.
+
 ## Create a song
 
 At the top, choose how you want to work:
