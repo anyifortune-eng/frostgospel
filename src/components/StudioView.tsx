@@ -35,6 +35,8 @@ import { KeysPanel, type KeysEditTarget, type KeysTake } from "./KeysPanel";
 import { InstrumentPicker, type InstrumentChoice } from "./InstrumentPicker";
 import type { SynthPresetId } from "../lib/keyboardSynth";
 import { cleanVoiceBuffer } from "../lib/voiceCleaner";
+import { tuneVoiceBuffer, type TuneOptions } from "../lib/pitchCorrect";
+import { TunePanel } from "./TunePanel";
 import type { SoundSpec } from "../lib/soundLibrary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readJsonResponse } from "../lib/safeJson";
@@ -222,6 +224,7 @@ export function StudioView({
 
   const [bpm, setBpm] = useState(84);
   const [musicalKey, setMusicalKey] = useState<MusicalKey>("C");
+  const [tuneOpen, setTuneOpen] = useState(false);
   const [snapMode, setSnapMode] = useState<SnapMode>("beat");
   const [masterProfile, setMasterProfile] = useState<MasterProfileId>("warm-gospel");
   const [loopEnabled, setLoopEnabled] = useState(false);
@@ -1124,6 +1127,35 @@ export function StudioView({
     }
   }, [selectedTrack, pushUndo, onToast]);
 
+  /** Tune voice: pulls a single sung part onto the notes of the key. Undo restores it. */
+  const handleTuneVoiceSelected = useCallback(
+    async (opts: TuneOptions) => {
+      if (!selectedTrack?.buffer) return;
+      setBusyLabel("Tuning voice...");
+      try {
+        const { buffer: nextBuf, voicedShare, averageOffCents } = await tuneVoiceBuffer(selectedTrack.buffer, opts);
+        if (voicedShare < 0.05) {
+          onToast("No clear single voice found in this clip, so nothing was changed.", "err");
+          return;
+        }
+        pushUndo();
+        const nextPeaks = extractPeaks(nextBuf, 160);
+        setTracks((prev) =>
+          prev.map((t) => (t.id === selectedTrack.id ? { ...t, buffer: nextBuf, peaks: nextPeaks } : t))
+        );
+        setTuneOpen(false);
+        onToast(
+          `Tuned "${selectedTrack.name}" to ${opts.root} ${opts.scale === "chromatic" ? "(any note)" : opts.scale}. It was about ${Math.round(averageOffCents)}% of a semitone off. Undo to compare.`
+        );
+      } catch {
+        onToast("Could not tune this clip.", "err");
+      } finally {
+        setBusyLabel(null);
+      }
+    },
+    [selectedTrack, pushUndo, onToast]
+  );
+
   const handleReverseSelected = useCallback(async () => {
     if (!selectedTrack?.buffer) return;
     const ctx = await ensureAudioCtx();
@@ -1740,7 +1772,7 @@ export function StudioView({
         </div>
 
         {/* Right: Meter, Assistant, Add Track, Auto Balance, Save, Export */}
-        <div className="flex items-center gap-1.5 relative">
+        <div className="flex flex-wrap items-center gap-1.5 relative">
           <div className="hidden 2xl:flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-white/[0.08]">
             <Volume2 className="w-3.5 h-3.5 text-slate-400" />
             <div className="w-10 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
@@ -2170,7 +2202,7 @@ export function StudioView({
           {/* Compact Contextual Clip Strip (only when tracks exist) */}
           {tracks.length > 0 && selectedTrack && (
             <div className="shrink-0 px-3 lg:px-4 py-1.5 bg-[#0C1016] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-slate-400 mr-1 truncate max-w-[150px]">
                   <strong className="text-white">{selectedTrack.name}</strong>
                 </span>
@@ -2214,6 +2246,21 @@ export function StudioView({
                 >
                   <Sparkles className="w-3 h-3 text-[#7DD3FC]" />
                   Clean voice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTuneOpen((v) => !v)}
+                  disabled={Boolean(busyLabel) || !selectedTrack.buffer}
+                  aria-expanded={tuneOpen}
+                  title="Tune voice: pull off-key singing onto the right notes"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] whitespace-nowrap disabled:opacity-50 ${
+                    selectedTrack?.source === "mic" || selectedTrack?.source === "upload"
+                      ? "bg-[#7DD3FC]/15 hover:bg-[#7DD3FC]/25 text-[#BAE6FD]"
+                      : "bg-white/[0.06] hover:bg-white/[0.12] text-slate-200"
+                  }`}
+                >
+                  <Mic className="w-3 h-3 text-[#7DD3FC]" />
+                  Tune voice
                 </button>
                 {selectedTrack?.keysNotes && selectedTrack.keysNotes.length > 0 && (
                   <button
@@ -2313,6 +2360,18 @@ export function StudioView({
                 </label>
               </div>
             </div>
+          )}
+
+          {tuneOpen && selectedTrack?.buffer && (
+            <TunePanel
+              key={selectedTrack.id}
+              buffer={selectedTrack.buffer}
+              defaultRoot={musicalKey}
+              busy={Boolean(busyLabel)}
+              onApply={(opts) => void handleTuneVoiceSelected(opts)}
+              onClose={() => setTuneOpen(false)}
+              onToast={onToast}
+            />
           )}
 
           {/* TIMELINE ARRANGEMENT WINDOW */}

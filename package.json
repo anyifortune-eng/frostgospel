@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "test:social": "tsx server/social.test.ts",
     "test:personas": "tsx server/personas.test.ts",
-    "test": "npm run test:social && npm run test:personas && npm run test:master && npm run test:launch && npm run test:lyricvideo && npm run test:sounds && npm run test:voice && npm run test:keys && npm run test:sample && npm run test:midi",
+    "test": "npm run test:social && npm run test:personas && npm run test:master && npm run test:launch && npm run test:lyricvideo && npm run test:sounds && npm run test:voice && npm run test:keys && npm run test:sample && npm run test:midi && npm run test:tune",
     "test:master": "tsx src/lib/studioAudio.test.ts",
     "test:launch": "tsx server/launch.test.ts",
     "test:lyricvideo": "tsx src/lib/lyricVideo.test.ts",
@@ -20,7 +20,8 @@
     "test:voice": "tsx src/lib/voiceCleaner.test.ts",
     "test:keys": "tsx src/lib/keyboardSynth.test.ts",
     "test:sample": "tsx src/lib/sampleSlice.test.ts",
-    "test:midi": "tsx src/lib/midiFile.test.ts"
+    "test:midi": "tsx src/lib/midiFile.test.ts",
+    "test:tune": "tsx src/lib/pitchCorrect.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
