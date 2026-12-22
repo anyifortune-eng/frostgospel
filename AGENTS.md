@@ -94,3 +94,8 @@ Each one: small change, tests, browser check, HANDOFF update, push.
 
 ## 5. If you get stuck
 Do not delete code to make errors go away. Write the exact error and what you tried into `HANDOFF.md` under "Not verified", push, and tell the owner in one sentence.
+
+## Google Search (do not break)
+- Never delete `public/googlec633d1488975b2ea.html`: it proves to Google Search Console that Fortune owns the site.
+- Keep `public/robots.txt`, `public/sitemap.xml`, the title, description and canonical link in `index.html`, and the readable text inside `<div id="root">`. That text must stay true to what the app does.
+- If the site address ever changes, update it in those files and add the new address in Search Console.

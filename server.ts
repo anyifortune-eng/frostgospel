@@ -983,6 +983,8 @@ function takeAiRate(userKey: string): boolean {
 }
 
 app.use("/api", async (req: Request, res: Response, next: NextFunction) => {
+  // Search engines should list the site, never raw data links.
+  res.setHeader("X-Robots-Tag", "noindex");
   try {
     const ctx = await resolveRequestContext(req);
     (req as Request & { fgCtx?: RequestContext }).fgCtx = ctx;
