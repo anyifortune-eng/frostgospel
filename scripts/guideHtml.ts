@@ -1,8 +1,13 @@
 // Turns public/guide.md into the web page /guide.html at build time, so the guide is written in one place only.
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Text inside backticks is copied by people, so it is never turned into a link.
 const inline = (s: string) =>
+  s
+    .split(/`([^`]+)`/)
+    .map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : words(part)))
+    .join("");
+const words = (s: string) =>
   esc(s)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/https:\/\/[a-z.]+[a-z]/g, (u) => `<a href="${u}/">${u.slice(8)}</a>`)
     .replace(/[\w.]+@[\w.]+\w/g, (m) => `<a href="mailto:${m}">${m}</a>`);
