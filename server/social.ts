@@ -11,13 +11,15 @@
  * "pid" is a short hash of the account key, so the public never sees account ids.
  */
 import crypto from "crypto";
-import type { Express, Request, Response } from "express";
+import type { Express, NextFunction, Request, Response } from "express";
 import { challengeForDay, lagosDayOf } from "./challenge.ts";
+import { buildStats, bumpDay, parseDays } from "./stats.ts";
 import { currentContext, getCachedUser, loadUser, saveUser } from "./store.ts";
 
 const FEED_CAP = 500;
 const COMMENT_CAP = 300;
 const FOLLOW_CAP = 5000;
+const LISTENER_CAP = 3000;
 const PLAYLIST_CAP = 30;
 const PLAYLIST_TRACK_CAP = 200;
 const ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -55,6 +57,12 @@ interface TrackSocial {
   comments: Comment[];
   plays: number;
   reports: string[];
+  /** Counted plays per Lagos day (YYYY-MM-DD). */
+  playDays?: Record<string, number>;
+  /** Short one-way codes of different listeners, never sent to browsers. */
+  listeners?: string[];
+  /** The Lagos day each like was given. */
+  likeDays?: Record<string, string>;
 }
 
 interface Playlist {
@@ -68,6 +76,8 @@ interface Profile {
   name: string;
   bio: string;
   followers: string[];
+  /** The Lagos day each follower joined. */
+  followDays?: Record<string, string>;
   following: string[];
   playlists: Playlist[];
   updatedAt: string;
@@ -195,7 +205,46 @@ export async function removeFromFeed(trackId: string, ownerKey: string): Promise
   if (next.length !== feed.length) saveFeed(next);
 }
 
+/**
+ * Changes run one at a time. Without this, two people playing or liking at the same moment
+ * could both read "5" and both save "6", and one of them would be lost.
+ */
+let lastWrite: Promise<void> = Promise.resolve();
+function oneAtATime(req: Request, res: Response, next: NextFunction): void {
+  if (req.method === "GET" || req.method === "HEAD") return next();
+  const before = lastWrite;
+  lastWrite = new Promise<void>((done) => {
+    res.once("finish", done);
+    res.once("close", done);
+  });
+  void before.then(() => next());
+}
+
 export function registerSocialRoutes(app: Express): void {
+  app.use("/api/social", oneAtATime);
+
+  // ---- My stats (only your own, only real counts) ---------------------------
+  app.get("/api/social/stats", async (req: Request, res: Response) => {
+    const who = requireMember(req, res);
+    if (!who) return;
+    // isPublic is set (true or false) once a song has ever been shared.
+    const shared = ownerTracks(who.userKey).filter((t) => t.isPublic !== undefined).slice(0, 300);
+    const songs = await Promise.all(shared.map(async (t) => ({ track: t, social: await loadSocial(t.id) })));
+    const names = new Map<string, string>();
+    const stats = buildStats({
+      pid: who.pid,
+      days: parseDays(req.query.days),
+      today: lagosDayOf(),
+      profile: await loadProfile(who.pid),
+      songs,
+    });
+    for (const c of stats.recentComments) {
+      if (!names.has(c.pid)) names.set(c.pid, displayName(await loadProfile(c.pid), c.pid));
+      c.name = names.get(c.pid)!;
+    }
+    res.json(stats);
+  });
+
   // ---- Feed -----------------------------------------------------------------
   app.get("/api/social/feed", async (req: Request, res: Response) => {
     const ctx = currentContext();
@@ -356,7 +405,13 @@ export function registerSocialRoutes(app: Express): void {
     }
     const social = await loadSocial(id);
     const has = social.likes.includes(who.pid);
+    if (!has && it.pid === who.pid) {
+      res.status(400).json({ error: "This is your own song, so your like does not count." });
+      return;
+    }
     social.likes = has ? social.likes.filter((p) => p !== who.pid) : [...social.likes, who.pid];
+    const { [who.pid]: _day, ...likeDays } = social.likeDays || {};
+    social.likeDays = has ? likeDays : { ...likeDays, [who.pid]: lagosDayOf() };
     saveSocial(id, social);
     it.likeCount = social.likes.length;
     saveFeed(feed);
@@ -370,20 +425,24 @@ export function registerSocialRoutes(app: Express): void {
       return;
     }
     const ctx = currentContext();
-    const who = ctx.uid ? ctx.userKey : `${req.ip || "x"}:${ctx.userKey}`;
-    // One counted play per listener per song per 5 minutes.
-    if (!allow(`play:${who}:${id}`, 1, 5 * 60 * 1000)) {
-      res.json({ counted: false });
-      return;
-    }
     const feed = await loadFeed();
     const it = feed.find((i) => i.id === id);
     if (!it) {
       res.status(404).json({ error: "This song is no longer public." });
       return;
     }
+    // The browser reports a play only after real listening (src/lib/listenTracker.ts).
+    // Not counted: the artist's own plays, callers with no identity, and a repeat within 5 minutes.
+    if (ctx.userKey === "anon" || it.ownerKey === ctx.userKey || !allow(`play:${ctx.userKey}:${id}`, 1, 5 * 60 * 1000)) {
+      res.json({ counted: false });
+      return;
+    }
     const social = await loadSocial(id);
     social.plays += 1;
+    social.playDays = bumpDay(social.playDays, lagosDayOf());
+    const listener = pidOf(ctx.userKey).slice(0, 12);
+    const listeners = social.listeners || [];
+    if (!listeners.includes(listener) && listeners.length < LISTENER_CAP) social.listeners = [...listeners, listener];
     saveSocial(id, social);
     it.plays = social.plays;
     saveFeed(feed);
@@ -543,6 +602,8 @@ export function registerSocialRoutes(app: Express): void {
       return;
     }
     target.followers = has ? target.followers.filter((p) => p !== who.pid) : [...target.followers, who.pid];
+    const { [who.pid]: _joined, ...followDays } = target.followDays || {};
+    target.followDays = has ? followDays : { ...followDays, [who.pid]: lagosDayOf() };
     mine.following = has ? mine.following.filter((p) => p !== pid) : [...mine.following, pid];
     saveProfile(pid, target);
     saveProfile(who.pid, mine);

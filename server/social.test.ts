@@ -8,6 +8,8 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import { requestContext, saveUser, flushWrites } from "./store.ts";
 import { pidOf, registerSocialRoutes, removeFromFeed } from "./social.ts";
+import { ListenTracker } from "../src/lib/listenTracker.ts";
+import { buildStats, bumpDay, parseDays } from "./stats.ts";
 import { challengeForDay, lagosDayOf, CHALLENGE_THEME_COUNT } from "./challenge.ts";
 
 const app = express();
@@ -150,7 +152,79 @@ async function main() {
   r = await call("", "GET", "/feed");
   assert.ok(r.json.items.length >= 2, "challenge songs also appear in the normal feed");
 
-  console.log("All community checks passed.");
+  // ---- My stats: only real people, nothing lost ----
+  const today = lagosDayOf();
+  saveUser("u_star", { tracks: [song("trkS1", "Star One"), song("trkS2", "Star Two"), song("trkS3", "Never Shared")] });
+  const starPid = pidOf("u_star");
+  assert.equal((await call("", "GET", "/stats")).status, 401, "guests have no stats");
+  r = await call("star", "GET", "/stats");
+  assert.deepEqual(r.json.songs, [], "no shared songs yet");
+  await call("star", "POST", "/publish", { trackId: "trkS1", displayName: "Star" });
+  await call("star", "POST", "/publish", { trackId: "trkS2" });
+
+  const crowd = Array.from({ length: 40 }, (_, i) => `fan${i}`);
+  const plays = await Promise.all(crowd.map((f) => call(f, "POST", "/tracks/trkS1/play")));
+  assert.ok(plays.every((x) => x.json.counted), "40 plays at the same moment all count");
+  await Promise.all(crowd.slice(0, 25).map((f) => call(f, "POST", "/tracks/trkS1/like")));
+  await Promise.all(crowd.slice(0, 12).map((f) => call(f, "POST", `/profiles/${starPid}/follow`)));
+  await call("fan0", "POST", "/tracks/trkS1/like"); // takes the like back
+  await call("fan0", "POST", `/profiles/${starPid}/follow`); // stops following
+  await call("fan0", "POST", "/tracks/trkS2/play");
+  assert.equal((await call("fan0", "POST", "/tracks/trkS1/play")).json.counted, false, "repeat");
+  assert.equal((await call("star", "POST", "/tracks/trkS1/play")).json.counted, false, "own play");
+  assert.equal((await call("", "POST", "/tracks/trkS1/play")).json.counted, false, "caller with no identity");
+  assert.equal((await call("star", "POST", "/tracks/trkS1/like")).status, 400, "own like");
+  r = await call("fan1", "POST", "/tracks/trkS1/comments", { text: "Powerful!" });
+  await call("star", "POST", "/tracks/trkS1/comments", { text: "Thank you" });
+
+  r = await call("star", "GET", "/stats?days=7");
+  assert.deepEqual(r.json.totals, { plays: 41, listeners: 40, likes: 24, comments: 1, followers: 11 });
+  assert.deepEqual(r.json.period, { plays: 41, likes: 24, comments: 1, followers: 11 });
+  assert.equal(r.json.daily.length, 7);
+  assert.equal(r.json.daily[6].day, today);
+  assert.deepEqual(r.json.songs.map((x: any) => [x.id, x.plays, x.listeners, x.likes, x.comments]), [["trkS1", 40, 40, 24, 1], ["trkS2", 1, 1, 0, 0]]);
+  assert.deepEqual(r.json.recentComments.map((c: any) => [c.text, c.title]), [["Powerful!", "Star One"]]);
+  assert.ok(!/u_fan|u_star|listeners":\[/.test(JSON.stringify(r.json)), "no account keys or listener codes sent");
+  assert.equal((await call("fan1", "GET", "/stats")).json.totals.plays, 0, "you only see your own");
+  await call("star", "POST", "/publish", { trackId: "trkS1", publish: false });
+  r = await call("star", "GET", "/stats");
+  assert.equal(r.json.totals.plays, 41, "making a song private keeps its history");
+  assert.equal(r.json.songs[0].isPublic, false);
+
+  // Days, periods and old data, with fixed dates.
+  const fixed = buildStats({
+    pid: "me", days: 7, today: "2027-01-20",
+    profile: { followers: ["a", "b"], followDays: { a: "2027-01-20" } },
+    songs: [{
+      track: { id: "x", title: "X", coverUrl: "", isPublic: true },
+      social: {
+        plays: 30, likes: ["me", "a", "old"], likeDays: { a: "2027-01-13" }, listeners: ["l1"],
+        playDays: { "2027-01-20": 5, "2027-01-14": 2, "2027-01-13": 4, "2027-01-06": 9 },
+        comments: [{ id: "1", pid: "a", name: "A", text: "hi", at: "2027-01-19T23:30:00Z" }],
+      },
+    }],
+  });
+  assert.equal(fixed.from, "2027-01-14");
+  assert.deepEqual(fixed.period, { plays: 7, likes: 0, comments: 1, followers: 1 });
+  assert.deepEqual(fixed.previous, { plays: 4, likes: 1, comments: 0, followers: 0 });
+  assert.equal(fixed.daily[6].comments, 1, "23:30 UTC is already the next day in Lagos");
+  assert.equal(fixed.totals.likes, 2, "own like left out");
+  assert.equal(fixed.undatedPlays, 10);
+  assert.equal(parseDays("999"), 28);
+  assert.deepEqual(bumpDay({ "2020-01-01": 3, "2027-01-20": 1 }, "2027-01-20"), { "2027-01-20": 2 });
+
+  // Real listening.
+  const listen = (times: number[], dur: number, t = new ListenTracker()) => times.filter((x) => t.update(x, dur)).length;
+  const steady = (to: number) => Array.from({ length: to * 4 }, (_, i) => (i + 1) / 4);
+  assert.equal(listen(steady(9), 180), 0, "9 seconds is not a play");
+  assert.equal(listen(steady(60), 180), 1, "counted once");
+  assert.equal(listen([0.2, 60, 60.2, 120, 170], 180), 0, "jumping around is not listening");
+  assert.equal(listen(steady(5), 8), 1, "half of a very short song");
+  const again = new ListenTracker();
+  listen(steady(20), 180, again); again.start();
+  assert.equal(listen(steady(20), 180, again), 1, "a second full listen can count again");
+
+  console.log("All community and stats checks passed.");
 }
 
 main()

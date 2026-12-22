@@ -88,6 +88,7 @@ Each one: small change, tests, browser check, HANDOFF update, push.
 9. ~~Harmonies from one voice~~ DONE (2026-12-22): Studio clip toolbar "Harmony" (`src/lib/harmony.ts`, `src/components/HarmonyPanel.tsx`). Do not rebuild it. After any change to it or to `pitchCorrect.ts` run `npm run test:tune` and `npm run test:harmony`.
 10. ~~Remaster~~ BUILT (2026-12-22): one more edit kind in `server/editPrompts.ts`. Do not rebuild it. It still needs a test with the real Lyria: see "Not verified" in HANDOFF.md, then write the result there.
 11. ~~Smart chords / chord pads~~ DONE (2026-12-22): Studio > Keys (`src/lib/smartChords.ts`, `KeysPanel.tsx`). Do not rebuild it. After any change run `npm run test:chords` and `npm run test:keys`.
+12. ~~My stats~~ DONE (2026-12-22): `server/stats.ts`, `src/components/StatsPanel.tsx`, `src/lib/listenTracker.ts`. Do not rebuild it. **Never show made-up, sample or random numbers anywhere in the app, and never count a play when Play is tapped.** After any change run `npm run test:social`.
 
 ## 5. If you get stuck
 Do not delete code to make errors go away. Write the exact error and what you tried into `HANDOFF.md` under "Not verified", push, and tell the owner in one sentence.

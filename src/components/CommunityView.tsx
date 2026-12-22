@@ -18,7 +18,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readJsonResponse } from "../lib/safeJson";
+import { ListenTracker } from "../lib/listenTracker";
 import { CoverImage } from "./CoverImage";
+import { StatsPanel } from "./StatsPanel";
 
 interface CommunitySong {
   id: string;
@@ -92,7 +94,7 @@ interface CommunityViewProps {
   onToast: (text: string, type?: "ok" | "err") => void;
 }
 
-type Tab = "new" | "top" | "challenge" | "following" | "playlists";
+type Tab = "new" | "top" | "challenge" | "following" | "playlists" | "stats";
 
 function fmtDuration(sec: number | null): string {
   if (!sec) return "";
@@ -140,13 +142,16 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const listenRef = useRef(new ListenTracker());
 
   const toast = useCallback((m: string, t: "ok" | "err" = "ok") => onToast(m, t), [onToast]);
 
   const loadFeed = useCallback(async () => {
     setLoading(true);
     try {
-      if (tab === "playlists") {
+      if (tab === "stats" && !profilePid) {
+        // The stats page loads its own numbers.
+      } else if (tab === "playlists") {
         if (signedIn) {
           const r = await api<{ playlists: CommunityPlaylist[] }>("/api/social/playlists");
           setPlaylists(r.playlists);
@@ -218,7 +223,7 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
       el.src = song.audioUrl;
       setPlayingId(song.id);
       void el.play().catch(() => toast("Could not play this song.", "err"));
-      void api(`/api/social/tracks/${song.id}/play`, "POST").catch(() => undefined);
+      listenRef.current.start();
     },
     [playingId, toast]
   );
@@ -256,7 +261,17 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
         ref={audioRef}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onEnded={playNext}
+        onTimeUpdate={(e) => {
+          if (!playingId || !listenRef.current.update(e.currentTarget.currentTime, e.currentTarget.duration)) return;
+          const id = playingId;
+          void api<{ counted: boolean; plays?: number }>(`/api/social/tracks/${id}/play`, "POST")
+            .then((r) => r.counted && r.plays !== undefined && patchSong(id, { plays: r.plays }))
+            .catch(() => undefined);
+        }}
+        onEnded={() => {
+          listenRef.current.start();
+          playNext();
+        }}
         preload="none"
       />
 
@@ -277,7 +292,7 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
               Songs shared by FrostGospel creators. Listen, like, comment, and follow your favourites.
             </p>
           </div>
-          {challenge && (
+          {challenge && tab !== "stats" && (
             <section className="rounded-xl border border-[#7DD3FC]/30 bg-gradient-to-br from-[#101A28] to-[#0C1016] p-4" aria-label="Daily song challenge">
               <p className="text-[11px] font-medium text-[#7DD3FC]">Today's song challenge</p>
               <h2 className="font-display text-lg font-semibold text-white mt-0.5">{challenge.theme}</h2>
@@ -312,13 +327,14 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
                 ["challenge", "Challenge"],
                 ["following", "Following"],
                 ["playlists", "My playlists"],
+                ["stats", "My stats"],
               ] as Array<[Tab, string]>
             ).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => {
-                  if ((id === "following" || id === "playlists") && !signedIn) return onRequireSignIn();
+                  if ((id === "following" || id === "playlists" || id === "stats") && !signedIn) return onRequireSignIn();
                   setTab(id);
                 }}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
@@ -330,7 +346,7 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
                 {label}
               </button>
             ))}
-            {tab !== "playlists" && (
+            {tab !== "playlists" && tab !== "stats" && (
               <div className="relative ml-auto w-full sm:w-64">
                 <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -345,7 +361,9 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
         </div>
       )}
 
-      {loading ? (
+      {tab === "stats" && !profilePid && signedIn ? (
+        <StatsPanel />
+      ) : loading ? (
         <div className="flex items-center gap-2 text-xs text-slate-400 py-10 justify-center">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading
         </div>
