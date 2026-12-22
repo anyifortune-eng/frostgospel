@@ -2444,7 +2444,7 @@ export function StudioView({
         <>
           {/* Compact Contextual Clip Strip (only when tracks exist) */}
           {tracks.length > 0 && selectedTrack && (
-            <div className="shrink-0 px-3 lg:px-4 py-1.5 bg-[#0C1016] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className={`shrink-0 px-3 lg:px-4 py-1.5 bg-[#0C1016] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-xs ${dockTab === "keys" ? "max-sm:hidden" : ""}`}>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-slate-400 mr-1 truncate max-w-[150px]">
                   <strong className="text-white">{selectedTrack.name}</strong>
@@ -2957,7 +2957,8 @@ export function StudioView({
           </div>
 
           {/* STREAMLINED BOTTOM DECK (Mixer | FX | Drums | Loops) */}
-          <section className="h-[220px] shrink-0 bg-[#0D1117] border-t border-white/[0.08] flex flex-col">
+          {/* Playing keys or chords needs more room, above all on a phone. */}
+          <section className={`${dockTab === "keys" ? "h-[min(400px,52dvh)] sm:h-[min(320px,45dvh)]" : "h-[220px]"} shrink-0 bg-[#0D1117] border-t border-white/[0.08] flex flex-col`}>
             <div className="px-3 py-1.5 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-1 overflow-x-auto">
                 {(
@@ -2989,7 +2990,7 @@ export function StudioView({
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] font-mono text-slate-400 shrink-0">
+              <div className={`flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] font-mono text-slate-400 shrink-0 ${dockTab === "keys" ? "max-sm:hidden" : ""}`}>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -3281,6 +3282,7 @@ export function StudioView({
               {dockTab === "keys" && (
                 <KeysPanel
                   bpm={bpm}
+                  songKey={musicalKey}
                   playheadSec={playheadSec}
                   disabled={Boolean(busyLabel)}
                   onPlayAlongStart={() => void startPlaybackAt(playheadSec)}

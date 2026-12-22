@@ -15,7 +15,24 @@ import {
   type SynthPresetId,
 } from "../lib/keyboardSynth";
 import { parseMidi, writeMidi } from "../lib/midiFile";
+import { NOTE_NAMES, type NoteName } from "../lib/pitchCorrect";
+import {
+  CHORD_COLORS,
+  CHORD_PATTERNS,
+  chordPads,
+  keyName,
+  notesAtStep,
+  padForMidi,
+  stepBeats,
+  type ChordColor,
+  type ChordPattern,
+  type ChordScale,
+} from "../lib/smartChords";
 import { PianoRoll } from "./PianoRoll";
+
+/** Computer keys for the eight chord pads. */
+const PAD_KEYS = ["a", "s", "d", "f", "g", "h", "j", "k"];
+const SELECT = "rounded-md bg-[#090C11] border border-white/[0.1] px-2 py-1 text-xs text-white";
 
 export interface KeysTake {
   name: string;
@@ -39,6 +56,8 @@ export interface KeysEditTarget {
 
 interface KeysPanelProps {
   bpm: number;
+  /** Key of the Studio session, used for the chord pads. */
+  songKey: NoteName;
   playheadSec: number;
   disabled?: boolean;
   /** Starts the song from the playhead so you can play along. */
@@ -60,6 +79,7 @@ type MidiAccessLike = {
 /** Studio "Keys": play, record (along with the song), edit notes, import/export MIDI, save as a track. */
 export function KeysPanel({
   bpm,
+  songKey,
   playheadSec,
   disabled,
   onPlayAlongStart,
@@ -90,6 +110,28 @@ export function KeysPanel({
   presetRef.current = presetId;
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  // Chord pads.
+  const [mode, setMode] = useState<"piano" | "chords">("piano");
+  const [chordRoot, setChordRoot] = useState<NoteName>(songKey);
+  const [chordScale, setChordScale] = useState<ChordScale>("major");
+  const [chordColor, setChordColor] = useState<ChordColor>("simple");
+  const [pattern, setPattern] = useState<ChordPattern>("together");
+  const [bassOn, setBassOn] = useState(true);
+  const [sustain, setSustain] = useState(false);
+  const [activePad, setActivePad] = useState<number | null>(null);
+  const chordRef = useRef<{ pad: number; held: number[]; timer: number } | null>(null);
+  const pedalRef = useRef(new Set<number>());
+  const sustainRef = useRef(sustain);
+  sustainRef.current = sustain;
+  const bpmRef = useRef(bpm);
+  bpmRef.current = bpm;
+  const pads = useMemo(
+    () => chordPads(chordRoot, chordScale, chordColor, bassOn, baseMidi),
+    [chordRoot, chordScale, chordColor, bassOn, baseMidi]
+  );
+
+  useEffect(() => setChordRoot(songKey), [songKey]);
+
   useEffect(() => {
     if (midiImportRequest) fileRef.current?.click();
   }, [midiImportRequest]);
@@ -117,28 +159,124 @@ export function KeysPanel({
   }, []);
 
   const noteOn = useCallback(
-    (midi: number, velocity = 0.8) => {
+    (midi: number, velocity = 0.8, when?: number) => {
       const ctx = ensureCtx();
-      voicesRef.current.get(midi)?.(ctx.currentTime);
-      voicesRef.current.set(midi, startVoice(ctx, outRef.current!, findPreset(presetRef.current), midi, velocity, ctx.currentTime));
-      recRef.current?.noteOn(midi, velocity, ctx.currentTime);
+      const at = when ?? ctx.currentTime;
+      voicesRef.current.get(midi)?.(at);
+      voicesRef.current.set(midi, startVoice(ctx, outRef.current!, findPreset(presetRef.current), midi, velocity, at));
+      recRef.current?.noteOn(midi, velocity, at);
       setDown((prev) => new Set(prev).add(midi));
     },
     [ensureCtx]
   );
 
-  const noteOff = useCallback((midi: number) => {
+  const noteOff = useCallback((midi: number, when?: number) => {
     const ctx = ctxRef.current;
     if (!ctx) return;
-    voicesRef.current.get(midi)?.(ctx.currentTime);
+    const at = when ?? ctx.currentTime;
+    voicesRef.current.get(midi)?.(at);
     voicesRef.current.delete(midi);
-    recRef.current?.noteOff(midi, ctx.currentTime);
+    recRef.current?.noteOff(midi, at);
     setDown((prev) => {
       const next = new Set(prev);
       next.delete(midi);
       return next;
     });
   }, []);
+
+  /** Lets go of a piano key. With Sustain on, the note keeps ringing until Sustain is turned off. */
+  const keyUp = useCallback(
+    (midi: number) => {
+      if (sustainRef.current) pedalRef.current.add(midi);
+      else noteOff(midi);
+    },
+    [noteOff]
+  );
+
+  const stopChord = useCallback(() => {
+    const chord = chordRef.current;
+    if (!chord) return;
+    chordRef.current = null;
+    window.clearInterval(chord.timer);
+    chord.held.forEach((m) => noteOff(m));
+    setActivePad(null);
+  }, [noteOff]);
+
+  const startChord = useCallback(
+    (index: number) => {
+      const pad = pads[index];
+      if (!pad) return;
+      stopChord();
+      const now = ensureCtx().currentTime;
+      const held = pad.bass === null ? [] : [pad.bass];
+      if (pad.bass !== null) noteOn(pad.bass, 0.6, now);
+      const beats = stepBeats(pattern);
+      let timer = 0;
+      if (beats === 0) {
+        pad.upper.forEach((m, i) => noteOn(m, 0.5, now + (pattern === "strum" ? i * 0.03 : 0)));
+        held.push(...pad.upper);
+      } else {
+        // Notes are placed a moment ahead on the audio clock, so the rhythm stays exact.
+        let step = 0;
+        let next = now;
+        const run = () => {
+          const ctx = ctxRef.current;
+          if (!ctx) return;
+          while (next < ctx.currentTime + 0.05) {
+            const length = beats * (60 / bpmRef.current);
+            for (const m of notesAtStep(pattern, pad.upper, step)) {
+              noteOn(m, 0.55, next);
+              noteOff(m, next + length * 0.9);
+            }
+            step += 1;
+            next += length;
+          }
+        };
+        run();
+        timer = window.setInterval(run, 20);
+      }
+      chordRef.current = { pad: index, held, timer };
+      setActivePad(index);
+    },
+    [pads, pattern, stopChord, ensureCtx, noteOn, noteOff]
+  );
+
+  /** Press and let go of a pad. With Sustain on, a chord rings until the next one, or until its pad is pressed again. */
+  const padDown = (index: number) => {
+    if (sustainRef.current && chordRef.current?.pad === index) stopChord();
+    else startChord(index);
+  };
+  const padUp = (index: number) => {
+    if (!sustainRef.current && chordRef.current?.pad === index) stopChord();
+  };
+
+  const releasePedal = useCallback(() => {
+    pedalRef.current.forEach((m) => noteOff(m));
+    pedalRef.current.clear();
+  }, [noteOff]);
+
+  const toggleSustain = () => {
+    if (sustain) {
+      releasePedal();
+      stopChord();
+    }
+    setSustain(!sustain);
+  };
+
+  const changeMode = (next: "piano" | "chords") => {
+    releasePedal();
+    stopChord();
+    setMode(next);
+  };
+
+  // A real MIDI keyboard is connected once, so it always calls the newest version of these.
+  const midiInRef = useRef({ on: (_midi: number, _velocity: number) => {}, off: (_midi: number) => {} });
+  midiInRef.current =
+    mode === "chords"
+      ? { on: (m) => padDown(padForMidi(m, chordRoot, chordScale)), off: (m) => padUp(padForMidi(m, chordRoot, chordScale)) }
+      : { on: (m, v) => noteOn(m, v), off: keyUp };
+  const padRef = useRef({ padDown, padUp });
+  padRef.current = { padDown, padUp };
 
   /** Short preview of a note (when tapping notes in the piano roll). */
   const audition = useCallback(
@@ -167,6 +305,14 @@ export function KeysPanel({
       }
       if (e.key === "z") return setBaseMidi((b) => Math.max(24, b - 12));
       if (e.key === "x") return setBaseMidi((b) => Math.min(96, b + 12));
+      if (mode === "chords") {
+        const pad = PAD_KEYS.indexOf(e.key.toLowerCase());
+        if (pad < 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        padRef.current.padDown(pad);
+        return;
+      }
       const midi = computerKeyToMidi(e.key, baseMidi);
       if (midi !== null) {
         e.preventDefault();
@@ -175,8 +321,13 @@ export function KeysPanel({
       }
     };
     const onUp = (e: KeyboardEvent) => {
+      if (mode === "chords") {
+        const pad = PAD_KEYS.indexOf(e.key.toLowerCase());
+        if (pad >= 0) padRef.current.padUp(pad);
+        return;
+      }
       const midi = computerKeyToMidi(e.key, baseMidi);
-      if (midi !== null) noteOff(midi);
+      if (midi !== null) keyUp(midi);
     };
     window.addEventListener("keydown", onDown, true);
     window.addEventListener("keyup", onUp, true);
@@ -184,7 +335,7 @@ export function KeysPanel({
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
     };
-  }, [baseMidi, noteOn, noteOff, selected]);
+  }, [baseMidi, noteOn, keyUp, selected, mode]);
 
   const connectMidi = async () => {
     const nav = navigator as Navigator & { requestMIDIAccess?: () => Promise<MidiAccessLike> };
@@ -202,8 +353,8 @@ export function KeysPanel({
             const data = e.data;
             if (!data || data.length < 3) return;
             const cmd = data[0] & 0xf0;
-            if (cmd === 0x90 && data[2] > 0) noteOn(data[1], data[2] / 127);
-            else if (cmd === 0x80 || (cmd === 0x90 && data[2] === 0)) noteOff(data[1]);
+            if (cmd === 0x90 && data[2] > 0) midiInRef.current.on(data[1], data[2] / 127);
+            else if (cmd === 0x80 || (cmd === 0x90 && data[2] === 0)) midiInRef.current.off(data[1]);
           };
         });
         setMidiStatus(names.length ? `Connected: ${names.join(", ")}` : "No MIDI keyboard found. Plug one in (USB/OTG) and tap Connect again.");
@@ -217,6 +368,7 @@ export function KeysPanel({
 
   useEffect(
     () => () => {
+      window.clearInterval(chordRef.current?.timer);
       voicesRef.current.forEach((release) => release(ctxRef.current?.currentTime ?? 0));
       void ctxRef.current?.close().catch(() => {});
     },
@@ -233,6 +385,8 @@ export function KeysPanel({
   };
 
   const stopRecording = () => {
+    releasePedal();
+    stopChord();
     const rec = recRef.current;
     recRef.current = null;
     setRecording(false);
@@ -311,7 +465,7 @@ export function KeysPanel({
     noteOn(midi);
   };
   const release = (midi: number) => () => {
-    if (down.has(midi)) noteOff(midi);
+    if (down.has(midi)) keyUp(midi);
   };
   const preset = findPreset(presetId);
 
@@ -328,6 +482,19 @@ export function KeysPanel({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="How to play" className="grid grid-cols-2 p-0.5 rounded-md bg-[#090C11] border border-white/[0.1]">
+          {(["piano", "chords"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => changeMode(m)}
+              className={`px-2.5 py-1 rounded text-xs font-medium ${mode === m ? "bg-[#7DD3FC] text-[#0A0D12]" : "text-slate-300 hover:text-white"}`}
+            >
+              {m === "piano" ? "Piano" : "Chord pads"}
+            </button>
+          ))}
+        </div>
         <select
           value={presetId}
           onChange={(e) => setPresetId(e.target.value as SynthPresetId)}
@@ -349,6 +516,17 @@ export function KeysPanel({
             <Plus className="w-3 h-3" />
           </button>
         </div>
+        <button
+          type="button"
+          aria-pressed={sustain}
+          onClick={toggleSustain}
+          title={mode === "chords" ? "The chord keeps ringing until you press the next one" : "Notes keep ringing until you turn this off"}
+          className={`px-2.5 py-1 rounded-md text-xs border ${
+            sustain ? "bg-[#7DD3FC]/15 border-[#7DD3FC]/50 text-[#BAE6FD]" : "bg-white/[0.06] border-transparent text-slate-200 hover:bg-white/[0.12]"
+          }`}
+        >
+          Sustain
+        </button>
         {recording ? (
           <button type="button" onClick={stopRecording} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-500 text-white text-xs font-semibold">
             <Square className="w-3 h-3" /> Stop recording
@@ -387,6 +565,74 @@ export function KeysPanel({
       </div>
       {midiStatus && <p className="text-[11px] text-slate-400">{midiStatus}</p>}
 
+      {mode === "chords" && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            <select value={chordRoot} onChange={(e) => setChordRoot(e.target.value as NoteName)} aria-label="Chord key" className={SELECT}>
+              {NOTE_NAMES.map((n) => (
+                <option key={n} value={n}>
+                  Key {keyName(n, chordScale)}
+                </option>
+              ))}
+            </select>
+            <select value={chordScale} onChange={(e) => setChordScale(e.target.value as ChordScale)} aria-label="Chord scale" className={SELECT}>
+              <option value="major">Major (bright)</option>
+              <option value="minor">Minor (sad)</option>
+            </select>
+            <select value={chordColor} onChange={(e) => setChordColor(e.target.value as ChordColor)} aria-label="Chord sound" className={SELECT}>
+              {(Object.keys(CHORD_COLORS) as ChordColor[]).map((c) => (
+                <option key={c} value={c}>
+                  {CHORD_COLORS[c]}
+                </option>
+              ))}
+            </select>
+            <select value={pattern} onChange={(e) => setPattern(e.target.value as ChordPattern)} aria-label="Playing pattern" className={SELECT}>
+              {(Object.keys(CHORD_PATTERNS) as ChordPattern[]).map((p) => (
+                <option key={p} value={p}>
+                  {CHORD_PATTERNS[p]}
+                </option>
+              ))}
+            </select>
+            <label className="inline-flex items-center gap-1.5 text-slate-300">
+              <input type="checkbox" checked={bassOn} onChange={(e) => setBassOn(e.target.checked)} className="accent-[#7DD3FC]" />
+              Bass note
+            </label>
+          </div>
+          <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 select-none touch-none" role="group" aria-label="Chord pads">
+            {pads.map((pad, i) => (
+              <button
+                key={pad.number}
+                type="button"
+                aria-label={`Chord ${pad.label}`}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  (e.target as Element).releasePointerCapture?.(e.pointerId);
+                  padDown(i);
+                }}
+                onPointerUp={() => padUp(i)}
+                onPointerLeave={() => padUp(i)}
+                onPointerCancel={() => padUp(i)}
+                onContextMenu={(e) => e.preventDefault()}
+                className={`h-14 sm:h-16 rounded-lg border flex flex-col items-center justify-center ${
+                  activePad === i
+                    ? "bg-[#7DD3FC] border-[#7DD3FC] text-[#0A0D12]"
+                    : pad.number === "1"
+                    ? "bg-[#192230] border-[#7DD3FC]/40 text-white"
+                    : "bg-[#121823] border-white/[0.1] text-white hover:border-white/[0.25]"
+                }`}
+              >
+                <span className="text-sm font-semibold pointer-events-none">{pad.label}</span>
+                <span className={`text-[10px] pointer-events-none ${activePad === i ? "text-[#0A0D12]/70" : "text-slate-400"}`}>{pad.number}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-[10px] text-slate-500">
+            Hold a pad to play. Every chord fits your key. Try 1 5 6 4, or 2 5 1. Computer: A S D F G H J K play the pads, Z / X change octave.
+          </p>
+        </div>
+      )}
+
+      {mode === "piano" && (
       <div className="relative h-24 sm:h-28 select-none touch-none" role="group" aria-label="Piano keys">
         {whites.map((m, i) => (
           <button
@@ -417,8 +663,9 @@ export function KeysPanel({
           />
         ))}
       </div>
+      )}
       <p className="text-[10px] text-slate-500">
-        Computer: A W S E D F T G Y H U J K play notes, Z / X change octave. In the piano roll: tap empty space to add a note, drag to move, drag the right edge to lengthen.
+        {mode === "piano" && "Computer: A W S E D F T G Y H U J K play notes, Z / X change octave. "}In the piano roll: tap empty space to add a note, drag to move, drag the right edge to lengthen.
       </p>
 
       {(notes.length > 0 || editTarget) && (
