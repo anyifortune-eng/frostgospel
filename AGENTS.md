@@ -89,6 +89,7 @@ Each one: small change, tests, browser check, HANDOFF update, push.
 10. ~~Remaster~~ BUILT (2026-12-22): one more edit kind in `server/editPrompts.ts`. Do not rebuild it. It still needs a test with the real Lyria: see "Not verified" in HANDOFF.md, then write the result there.
 11. ~~Smart chords / chord pads~~ DONE (2026-12-22): Studio > Keys (`src/lib/smartChords.ts`, `KeysPanel.tsx`). Do not rebuild it. After any change run `npm run test:chords` and `npm run test:keys`.
 12. ~~My stats~~ DONE (2026-12-22): `server/stats.ts`, `src/components/StatsPanel.tsx`, `src/lib/listenTracker.ts`. Do not rebuild it. **Never show made-up, sample or random numbers anywhere in the app, and never count a play when Play is tapped.** After any change run `npm run test:social`.
+13. ~~Faster AI~~ DONE (2026-12-22): **every text AI call must use `askAi()` from `server/ai.ts`, and every song call must use `createMusic()`.** Never call `ai.interactions.create` with a text model directly: it falls back to slow "high" thinking and long silent retries. To change a text model, edit `MAIN_MODEL` / `BACKUP_MODEL` in `server/ai.ts` only. After any change run `npm run test:ai`.
 
 ## 5. If you get stuck
 Do not delete code to make errors go away. Write the exact error and what you tried into `HANDOFF.md` under "Not verified", push, and tell the owner in one sentence.

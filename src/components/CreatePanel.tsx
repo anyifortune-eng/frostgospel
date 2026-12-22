@@ -70,6 +70,7 @@ interface CreatePanelProps {
   elapsedSec: number;
   error: string | null;
   errorCode: string | null;
+  signedIn: boolean;
   onDismissError: () => void;
   onSwitchToFreeAndGenerate: () => void;
   onOpenBilling: () => void;
@@ -92,6 +93,7 @@ export function CreatePanel({
   elapsedSec,
   error,
   errorCode,
+  signedIn,
   onDismissError,
   onSwitchToFreeAndGenerate,
   onOpenBilling,
@@ -109,6 +111,7 @@ export function CreatePanel({
   const [isWritingLyrics, setIsWritingLyrics] = useState(false);
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [helperError, setHelperError] = useState<string | null>(null);
+  const [helperNote, setHelperNote] = useState<string | null>(null);
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -148,6 +151,12 @@ export function CreatePanel({
     });
   };
 
+  /** Honest note when the free built-in version was used instead of the AI. */
+  const builtInNote = (what: string) =>
+    signedIn
+      ? `The AI is busy, so these are ready-made ${what}. Try again in a minute for new ones.`
+      : `These are ready-made ${what}. Sign in for new ones written by the AI.`;
+
   const handleWriteLyrics = async () => {
     setHelperError(null);
     setIsWritingLyrics(true);
@@ -160,7 +169,7 @@ export function CreatePanel({
           style: composer.stylePrompt.trim(),
         }),
       });
-      const data = await readJsonResponse<{ error?: string; title?: string; lyrics?: string; stylePrompt?: string }>(res);
+      const data = await readJsonResponse<{ error?: string; title?: string; lyrics?: string; stylePrompt?: string; builtIn?: boolean }>(res);
       if (!res.ok) throw new Error(data.error || "Could not generate lyrics.");
       setComposer((prev) => ({
         ...prev,
@@ -171,6 +180,7 @@ export function CreatePanel({
       }));
       setShowLyricHelper(false);
       setLyricTopic("");
+      setHelperNote(data.builtIn ? builtInNote("lyrics") : null);
     } catch (err) {
       setHelperError(err instanceof Error ? err.message : "Failed to write lyrics.");
     } finally {
@@ -192,7 +202,7 @@ export function CreatePanel({
           mode: composer.mode === "custom" ? "custom" : "simple",
         }),
       });
-      const data = await readJsonResponse<{ error?: string; title?: string; description?: string; stylePrompt?: string }>(res);
+      const data = await readJsonResponse<{ error?: string; title?: string; description?: string; stylePrompt?: string; builtIn?: boolean }>(res);
       if (!res.ok) throw new Error(data.error || "Could not enhance prompt.");
       setComposer((prev) => ({
         ...prev,
@@ -206,6 +216,7 @@ export function CreatePanel({
             ? data.stylePrompt
             : prev.stylePrompt,
       }));
+      setHelperNote(data.builtIn ? builtInNote("ideas") : null);
     } catch (err) {
       setHelperError(err instanceof Error ? err.message : "Failed to enhance prompt.");
     } finally {
@@ -421,6 +432,14 @@ export function CreatePanel({
       {/* Scrollable Controls */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
         {/* Error feedback with actionable recovery */}
+        {helperNote && (
+          <div role="status" className="rounded-lg bg-[#7DD3FC]/10 border border-[#7DD3FC]/25 px-3 py-2 text-xs text-[#BAE6FD] flex items-start justify-between gap-2">
+            <p className="leading-relaxed">{helperNote}</p>
+            <button type="button" onClick={() => setHelperNote(null)} className="shrink-0 text-slate-300 hover:text-white">
+              Close
+            </button>
+          </div>
+        )}
         {(error || helperError) && (
           <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-200 space-y-2.5">
             <div className="flex items-start justify-between gap-3">

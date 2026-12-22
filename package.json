@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "test:social": "tsx server/social.test.ts",
     "test:personas": "tsx server/personas.test.ts",
-    "test": "npm run test:social && npm run test:personas && npm run test:master && npm run test:launch && npm run test:lyricvideo && npm run test:sounds && npm run test:voice && npm run test:keys && npm run test:sample && npm run test:midi && npm run test:tune && npm run test:studio && npm run test:harmony && npm run test:chords",
+    "test": "npm run test:social && npm run test:personas && npm run test:master && npm run test:launch && npm run test:lyricvideo && npm run test:sounds && npm run test:voice && npm run test:keys && npm run test:sample && npm run test:midi && npm run test:tune && npm run test:studio && npm run test:harmony && npm run test:chords && npm run test:ai",
     "test:master": "tsx src/lib/studioAudio.test.ts",
     "test:launch": "tsx server/launch.test.ts",
     "test:lyricvideo": "tsx src/lib/lyricVideo.test.ts",
@@ -24,7 +24,8 @@
     "test:tune": "tsx src/lib/pitchCorrect.test.ts",
     "test:studio": "tsx src/lib/studioTools.test.ts",
     "test:harmony": "tsx src/lib/harmony.test.ts",
-    "test:chords": "tsx src/lib/smartChords.test.ts"
+    "test:chords": "tsx src/lib/smartChords.test.ts",
+    "test:ai": "tsx server/ai.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

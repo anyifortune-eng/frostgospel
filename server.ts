@@ -4,10 +4,11 @@ import express, { type NextFunction, type Request, type Response } from "express
 import fs from "fs";
 import multer from "multer";
 import path from "path";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, type Interactions } from "@google/genai";
 import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
 import { registerPersonaRoutes } from "./server/personas.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
+import { askAi } from "./server/ai.ts";
 import { buildEditPrompt, EDIT_KINDS, editedTitle, type EditKind } from "./server/editPrompts.ts";
 import {
   renderScoreToWav,
@@ -74,6 +75,10 @@ const mediaBetaAi = new GoogleGenAI({
     headers: { "User-Agent": "aistudio-build" },
   },
 });
+
+/** Every song and song edit. One more try when Google is busy: the default (4 more) could mean waiting for many minutes. */
+const createMusic = (params: Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming) =>
+  mediaBetaAi.interactions.create(params, { timeout: 300_000, maxRetries: 1 });
 
 // ============================================================================
 // Persistent Local Studio Storage (JSON metadata + binary audio/covers)
@@ -686,7 +691,7 @@ async function generateCoverArt(title: string, stylePrompt: string): Promise<str
         aspect_ratio: "1:1",
       },
       store: false,
-    });
+    }, { timeout: 30_000, maxRetries: 1 });
     const img = interaction.output_image;
     if (img?.data) {
       const id = `cov_${crypto.randomBytes(6).toString("hex")}`;
@@ -1193,7 +1198,7 @@ async function composeScoreWithGemini(params: {
   const fallbackStyle = inferSynthStyle(combined);
   const detectedBpm = params.bpmHint || extractBpmHint(combined);
 
-  if (!apiKey) {
+  if (!apiKey || !currentContext().uid) {
     return {
       score: buildSmartLocalScore({
         title: params.title,
@@ -1222,8 +1227,10 @@ async function composeScoreWithGemini(params: {
     .join("\n");
 
   try {
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
+    const interaction = await askAi(ai, {
+      job: "score",
+      thinking: "minimal",
+      timeoutMs: 15_000,
       input: prompt,
       system_instruction:
         "Master music arranger. Return compact valid JSON score only. No markdown prose.",
@@ -1266,7 +1273,6 @@ async function composeScoreWithGemini(params: {
           required: ["title", "style", "bpm", "key", "sections"],
         },
       },
-      store: false,
     });
 
     const raw = interaction.output_text?.trim() || "{}";
@@ -2058,12 +2064,13 @@ app.post("/api/admin/ai", async (req: Request, res: Response) => {
 
     let finalReply = "";
     for (let round = 0; round < 5; round++) {
-      const interaction = await ai.interactions.create({
-        model: "gemini-helium",
+      const interaction = await askAi(ai, {
+        job: "admin",
+        thinking: "low",
+        timeoutMs: 25_000,
         input: history as unknown as string,
         system_instruction: systemInstruction,
         tools: ADMIN_AI_TOOLS,
-        store: false,
       });
 
       const steps = interaction.steps ?? [];
@@ -2898,7 +2905,13 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
       status: "active",
     });
 
-    const interaction = await mediaBetaAi.interactions.create({
+    // The cover is drawn while the song is being made, so nobody waits for it afterwards.
+    const songTitle = deriveTitle(body.title, stylePrompt || description, "New Composition");
+    const coverArt = shouldGenerateCover
+      ? generateCoverArt(songTitle, stylePrompt || description || songTitle)
+      : Promise.resolve(null);
+
+    const interaction = await createMusic({
       model: requestedModel,
       input: composedPrompt,
       stream: false,
@@ -2937,12 +2950,12 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
 
     const returnedLyrics = interaction.output_text?.trim() || "";
     const finalLyrics = instrumental ? "" : lyrics.trim() || returnedLyrics;
-    const finalTitle = deriveTitle(body.title, stylePrompt || description, "New Composition");
+    const finalTitle = songTitle;
     const coverStyle = stylePrompt || description || finalTitle;
 
     let coverUrl = pickDefaultCover(coverStyle);
     if (shouldGenerateCover) {
-      const customCover = await generateCoverArt(finalTitle, coverStyle);
+      const customCover = await coverArt;
       if (customCover) coverUrl = customCover;
     }
 
@@ -3320,7 +3333,7 @@ app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
   const mood = typeof req.body?.mood === "string" ? req.body.mood.trim().slice(0, 120) : "";
 
   if (!apiKey || !currentContext().uid) {
-    res.json(buildLocalLyricsFallback(topic, style));
+    res.json({ ...buildLocalLyricsFallback(topic, style), builtIn: true });
     return;
   }
 
@@ -3334,8 +3347,10 @@ app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
       .filter(Boolean)
       .join("\n");
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
+    const interaction = await askAi(ai, {
+      job: "lyrics",
+      thinking: "low",
+      timeoutMs: 15_000,
       input: prompt,
       system_instruction:
         "You are an acclaimed songwriter and producer. Return strictly valid JSON with title, lyrics (with real newline characters separating lines and section tags), and stylePrompt tailored for modern AI vocal music generation.",
@@ -3352,7 +3367,6 @@ app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
           required: ["title", "lyrics", "stylePrompt"],
         },
       },
-      store: false,
     });
 
     const raw = interaction.output_text?.trim() || "{}";
@@ -3365,7 +3379,7 @@ app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
       .trim();
 
     if (!formattedLyrics) {
-      res.json(buildLocalLyricsFallback(topic, style));
+      res.json({ ...buildLocalLyricsFallback(topic, style), builtIn: true });
       return;
     }
 
@@ -3375,7 +3389,7 @@ app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
       stylePrompt: parsed.stylePrompt || style || "",
     });
   } catch {
-    res.json(buildLocalLyricsFallback(topic, style));
+    res.json({ ...buildLocalLyricsFallback(topic, style), builtIn: true });
   }
 });
 
@@ -3408,13 +3422,15 @@ app.post("/api/prompt/enhance", async (req: Request, res: Response) => {
   };
 
   if (!apiKey || !currentContext().uid) {
-    res.json(localEnhance());
+    res.json({ ...localEnhance(), builtIn: true });
     return;
   }
 
   try {
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
+    const interaction = await askAi(ai, {
+      job: "enhance",
+      thinking: "minimal",
+      timeoutMs: 8_000,
       input: idea
         ? `Enhance this music concept into a vivid, concise producer-grade prompt (include genre, key instruments, BPM/tempo, vocal texture, atmosphere, and mixing style):\n${idea}`
         : "Invent a fresh, compelling music concept combining atmospheric modern gospel harmonies with crisp electronic or acoustic textures.",
@@ -3435,14 +3451,13 @@ app.post("/api/prompt/enhance", async (req: Request, res: Response) => {
           required: ["title"],
         },
       },
-      store: false,
     });
 
     const raw = interaction.output_text?.trim() || "{}";
     const parsed = safeParseJson(raw, localEnhance());
     res.json(parsed);
   } catch {
-    res.json(localEnhance());
+    res.json({ ...localEnhance(), builtIn: true });
   }
 });
 
@@ -3505,8 +3520,10 @@ app.post("/api/studio/ai-mix", async (req: Request, res: Response) => {
   }
 
   try {
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
+    const interaction = await askAi(ai, {
+      job: "mix",
+      thinking: "minimal",
+      timeoutMs: 10_000,
       input: `Mix engineer task: optimize these multitrack DAW channels at ${bpm} BPM for "${goal}".\nTracks:\n${rawTracks
         .map((t: { id?: string; name?: string; source?: string }) => `- id: ${t.id}, name: ${t.name}, source: ${t.source || "audio"}`)
         .join("\n")}\nRanges: gain 0.4-1.35, pan -0.8 to 0.8, eqLow/eqMid/eqHigh -6 to 6 dB, compThreshold -36 to -6 dB, reverbMix 0-0.65, delayMix 0-0.4.`,
@@ -3541,7 +3558,6 @@ app.post("/api/studio/ai-mix", async (req: Request, res: Response) => {
           required: ["summary", "settings"],
         },
       },
-      store: false,
     });
 
     const parsed = safeParseJson<{ summary?: string; settings?: MixRec[] }>(
@@ -3713,8 +3729,10 @@ app.post("/api/studio/instruct", async (req: Request, res: Response) => {
         ? tracks.map((t: { id?: string; name?: string; source?: string }) => `- ${t.name} (${t.source})`).join("\n")
         : "No tracks on timeline yet.";
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
+    const interaction = await askAi(ai, {
+      job: "assistant",
+      thinking: "minimal",
+      timeoutMs: 10_000,
       input: `Studio Producer command: "${instruction}"
 Current project: ${currentBpm} BPM, Key: ${currentKey}.
 Existing tracks:\n${trackSummary}
@@ -3766,7 +3784,6 @@ Return a JSON action plan using only valid values:
           required: ["reply"],
         },
       },
-      store: false,
     });
 
     const parsed = safeParseJson<StudioPlan>(interaction.output_text?.trim() || "{}", { reply: "" });
@@ -3932,7 +3949,13 @@ app.post("/api/tracks/generate", async (req: Request, res: Response) => {
       durationTarget,
     });
 
-    const interaction = await mediaBetaAi.interactions.create({
+    // The cover is drawn while the song is being made, so nobody waits for it afterwards.
+    const songTitle = deriveTitle(body.title, stylePrompt || description, "New Composition");
+    const coverArt = shouldGenerateCover
+      ? generateCoverArt(songTitle, stylePrompt || description || songTitle)
+      : Promise.resolve(null);
+
+    const interaction = await createMusic({
       model: requestedModel,
       input: composedPrompt,
       stream: false,
@@ -3961,12 +3984,12 @@ app.post("/api/tracks/generate", async (req: Request, res: Response) => {
 
     const returnedLyrics = interaction.output_text?.trim() || "";
     const finalLyrics = instrumental ? "" : lyrics.trim() || returnedLyrics;
-    const finalTitle = deriveTitle(body.title, stylePrompt || description, "New Composition");
+    const finalTitle = songTitle;
     const coverStyle = stylePrompt || description || finalTitle;
 
     let coverUrl = pickDefaultCover(coverStyle);
     if (shouldGenerateCover) {
-      const customCover = await generateCoverArt(finalTitle, coverStyle);
+      const customCover = await coverArt;
       if (customCover) coverUrl = customCover;
     }
 
@@ -4063,7 +4086,7 @@ app.post(
 
       const base64ImageData = file.buffer.toString("base64");
 
-      const interaction = await mediaBetaAi.interactions.create({
+      const interaction = await createMusic({
         model,
         input: [
           { type: "text", text: fullPrompt },
@@ -4205,7 +4228,7 @@ app.post(
           ? audioRef.mimeType
           : inputMimeType;
 
-      const interaction = await mediaBetaAi.interactions.create({
+      const interaction = await createMusic({
         model: "lyria-4",
         input: [
           { type: "text", text: promptWithStrength },
@@ -4346,7 +4369,7 @@ app.post("/api/tracks/:id/edit", async (req: Request, res: Response) => {
       different: readPercent(req.body?.different, 20),
     });
 
-    const interaction = await mediaBetaAi.interactions.create({
+    const interaction = await createMusic({
       model: "lyria-4",
       previous_interaction_id: source.interactionId,
       input: prompt,

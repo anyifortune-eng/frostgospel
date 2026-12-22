@@ -1634,6 +1634,7 @@ export default function App() {
               {/* Left Composer Rail */}
               <div className="w-full lg:w-[400px] xl:w-[430px] shrink-0 lg:h-full lg:overflow-hidden">
                 <CreatePanel
+                  signedIn={Boolean(authUser)}
                   composer={composer}
                   setComposer={setComposer}
                   workspaces={workspaces}
