@@ -362,7 +362,8 @@ export function LandingPage({
             </p>
             <p className="mt-4 text-[17px] text-[#C9D5EC]">
               Write to him at{" "}
-              <a href="mailto:anyifortune33@gmail.com" className="fg-link font-semibold text-[#FFD67A]">
+              <a href="/guide.html" className="hover:text-white">Guide</a>
+            <a href="mailto:anyifortune33@gmail.com" className="fg-link font-semibold text-[#FFD67A]">
                 anyifortune33@gmail.com
               </a>
             </p>

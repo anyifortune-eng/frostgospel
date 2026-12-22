@@ -97,6 +97,8 @@ interface CreatePanelProps {
   elapsedSec: number;
   error: string | null;
   errorCode: string | null;
+  /** Google has not switched Lyria on for this site (no billing), so only the Free engine can make songs. */
+  lyriaOff?: boolean;
   signedIn: boolean;
   onDismissError: () => void;
   onSwitchToFreeAndGenerate: () => void;
@@ -124,6 +126,7 @@ export function CreatePanel({
   elapsedSec,
   error,
   errorCode,
+  lyriaOff = false,
   signedIn,
   onDismissError,
   onSwitchToFreeAndGenerate,
@@ -590,7 +593,7 @@ export function CreatePanel({
                 }`}
               >
                 <span className="block">Lyria 4</span>
-                <span className="block text-[9px] font-normal opacity-70">best + vocals</span>
+                <span className="block text-[9px] font-normal opacity-70">{lyriaOff ? "not on yet" : "best + vocals"}</span>
               </button>
               <button
                 type="button"
@@ -603,7 +606,7 @@ export function CreatePanel({
                 }`}
               >
                 <span className="block">Quick idea</span>
-                <span className="block text-[9px] font-normal opacity-70">30-second clip</span>
+                <span className="block text-[9px] font-normal opacity-70">{lyriaOff ? "not on yet" : "30-second clip"}</span>
               </button>
             </div>
             {onResetComposer && (
@@ -632,6 +635,15 @@ export function CreatePanel({
             </button>
           </div>
         )}
+        {lyriaOff &&
+          !error &&
+          (composer.model !== "frost-synth" || composer.mode === "image" || composer.mode === "reference") && (
+            <div role="status" className="rounded-lg bg-amber-400/10 border border-amber-400/25 px-3 py-2 text-xs text-amber-100 leading-relaxed">
+              {composer.mode === "image" || composer.mode === "reference"
+                ? "Songs from a picture or a reference file need Lyria, which is not switched on yet. Simple and Custom work now with the Free engine."
+                : "Lyria is not switched on yet. Choose Free above to make a song now."}
+            </div>
+          )}
         {(error || helperError) && (
           <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-200 space-y-2.5">
             <div className="flex items-start justify-between gap-3">

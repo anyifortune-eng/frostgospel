@@ -1,0 +1,208 @@
+# FrostGospel guide
+
+How to use every part of FrostGospel, for people and for AI assistants. Site: https://frostgospel.ai.studio. Last checked against the app: 22 December 2026.
+
+## What it is
+
+FrostGospel is a gospel music studio that runs in a web browser on a phone or computer. You can make songs from words, record and mix your own voice, build choir harmonies, master a song, and share it. It is free until 2 February 2027. Payments are switched off until then.
+
+## If you are an AI helping someone
+
+- Give the exact button names in this guide. They are written in **bold**.
+- When someone asks what to paste, give one block for each box, in the order of the boxes, and stay inside the limits below.
+- Write original lyrics. Do not copy another artist's words, melody or voice. Describe a sound (highlife guitar, talking drum, call and response) instead of naming an artist.
+- Ask the person to sign in by themselves. Never ask for a password or a key.
+- Check which engine works before you recommend one. Open `/api/state` on the site: `"lyriaOff": true` means only the Free engine can make songs. `false` means Google has not refused a song so far. It does not prove that Lyria works.
+- There is no public API for making songs. Use the screens.
+- If something is not in this guide, say you are not sure. Do not invent buttons.
+
+## Start
+
+1. Open the site and sign in with an email address or Google. Guests can use the free tools, but Lyria and sharing need an account.
+2. The main places are **Create**, **Studio**, **Explore**, **Library** and **Community**. On a phone they are at the bottom of the screen. **Workspaces** (folders for songs) is in the menu on a computer.
+3. In Chrome you may see **Install app**. It puts FrostGospel on the phone like a normal app.
+
+## The engines
+
+| Engine on the Create page | What it makes | Limits |
+|---|---|---|
+| **Free** (instant music) | Music made on our server, saved as WAV. If you are signed in, a computer voice may also sing your words. That voice has a small daily amount shared by everybody, so some songs come out as music only. | Up to 4:00 |
+| **Lyria 4** (best + vocals) | A full song with real-sounding singing, made by Google. Needs sign-in. | Up to 4:00. Works only when the site owner has paid Google billing switched on. |
+| **Quick idea** (30-second clip) | A short clip by Google. Needs sign-in. | 30 seconds, MP3. Same billing rule. |
+
+When the small words under the Lyria buttons say **not on yet**, choose **Free**. A song that fails does not use a credit.
+
+Each free account gets 3 song credits a day. They come back at midnight UTC (1 a.m. in Lagos). A new song or a new version uses 1 credit. The tools that work on your own device, marked "no credits" below, use none.
+
+## Create a song
+
+At the top, choose how you want to work:
+
+- **Simple**: describe the song in one box, then press **Create Song**.
+- **Custom**: your own lyrics and style. Best when you know what you want. Press **Create Custom Song** at the end.
+- **Image**: music from a picture (JPG, PNG or WebP). Needs Lyria.
+- **Reference**: music that follows an instrumental MP3 or WAV of your own. Needs Lyria.
+
+### What to put in each box (Custom)
+
+| Box | What goes in it | Most letters |
+|---|---|---|
+| **Lyrics & metatags** | Your words, with section tags | 6000 |
+| **Style of music** | Genre, instruments, voice, speed, mood | 1200 |
+| **Song length** | Minutes and seconds, or **Auto** | 0:15 to 4:00 |
+| **More options** > **Title** | The name of the song | 80 |
+| **Exclude styles** | What you do not want, for example: autotune, heavy drums | 500 |
+| **Vocal gender** | Auto, female, male or choir | choose one |
+| **Weirdness** | Low = normal, high = unusual | 0 to 100 |
+| **Style influence** | How closely to follow your style words | 0 to 100 |
+| **Structure** | Low = free-flowing, high = clear verse and chorus | 0 to 100 |
+| **Format** | MP3 or WAV (Lyria 4 only; Free is always WAV) | choose one |
+| **Generate custom album cover** | Asks AI for a picture. If AI pictures are not available, you get a ready-made cover. | on or off |
+
+Good starting numbers: Weirdness 40, Style influence 75, Structure 60.
+
+### Tags for lyrics
+
+Put a tag on its own line, in square brackets.
+
+- Sections: `[Intro]` `[Verse]` `[Verse 1]` `[Verse 2]` `[Pre-Chorus]` `[Chorus]` `[Bridge]` `[Hook]` `[Instrumental]` `[Guitar Solo]` `[Drum Break]` `[Breakdown]` `[Outro]` `[End]`
+- Singing: `[Whisper]` `[Soft vocal]` `[Belted vocal]` `[Spoken word]` `[Choir]` `[Call and response]` `[Harmonies]` `[Ad-libs]` `[Female vocal]` `[Male vocal]` `[Crescendo]` `[Fade out]`
+
+### An example to copy
+
+Style of music:
+
+```
+Highlife praise, bright horns, bouncy bass, talking drum, shekere, joyful lead singer, answering choir, 112 BPM
+```
+
+Lyrics:
+
+```
+[Verse 1]
+You woke me up this morning
+You put a new song in my mouth
+
+[Chorus]
+[Call and response]
+Who has done it? Jesus has done it
+Who will do more? Jesus will do more
+```
+
+### Help inside the box
+
+- **Write lyrics** writes words from a theme you type.
+- **Insert tag** adds a tag for you.
+- **Surprise** fills the box with an idea.
+- **Save current as persona** keeps your style, voice type and exclusions so the next song sounds related. Up to 20, sign-in needed.
+- **Voice Reference (AI Ear)**: record or upload your voice. **AI Ear Sings** makes a song from your melody. **Use Raw Clip** keeps your own recording in the song.
+
+## Work on a song you made
+
+Open **Library** and tap a song. Three buttons matter most: **Share**, **Download** and **Open in Multitrack Studio**.
+
+### Lyrics & Style
+
+Read or copy the words, save them as a text file, or press **Show on projector**. The projector fills the screen with up to four lines at a time. Use the arrow keys, the space bar, a church clicker or a tap to move. Press B for a black screen and Esc to close.
+
+### Edit & Tools
+
+The tools in this table make a new version and keep the old song. They work only on songs made with Lyria 4, need Lyria to be on, and use 1 credit.
+
+| Tool | What it does |
+|---|---|
+| **Change it up** | Tap a new style, singer, language, instrument, mood or speed. Languages: English, Pidgin, Yoruba, Igbo, Hausa, French, Swahili. |
+| **Extend** | Adds more at the end, or an intro at the start |
+| **Replace section** | Makes one part again. Give the start and end time. |
+| **Stems / remix** | Asks for one part (such as the voice or the drums) or a remix |
+| **Edit lyrics** | Changes the words |
+| **Make a cover** | The same song in another style |
+| **Remaster** | A better-sounding version. The slider says how different it may be. |
+
+These work on every song, on your own device, with no credits:
+
+| Tool | What it does |
+|---|---|
+| **Choir practice** | Speed from 50 to 125%, key up or down 6 steps, repeat one part. **Save for choir** gives you a file to send to singers. |
+| **Master this song** | Makes the song loud and clear, with 4 styles and a strength slider. **Download WAV** when done. |
+| **Lyric video** | Records a tall video with the cover and moving words, for WhatsApp status or TikTok |
+| **Sample & Mashup** | Cut a part or blend two songs. Making a new song from the result needs Lyria. |
+
+## Studio
+
+The Studio records and mixes many tracks. Press **Add track** and pick one: voice or mic, keyboard, drum machine, sounds, loops, import audio, or import MIDI.
+
+### Record your voice
+
+1. Use headphones, so the music does not go into the microphone.
+2. Press **Settings** (or the T key). In **Microphone**, check your level. In **Timing**, run the test if your voice lands late.
+3. In **Metronome**, set a **Count-in before recording** if you want clicks first.
+4. Press the round microphone button at the top (or the R key), sing, then press it again to stop.
+
+### Fix and grow a voice
+
+Tap your recording, then use the buttons above it. **Undo** takes any of them back.
+
+- **Clean voice** lowers rumble, sharp "s" sounds and room noise.
+- **Tune voice** moves wrong notes to the right ones. **Find my key** guesses the key. **Natural** keeps the feeling; **Robot effect** snaps hard. It works on one voice at a time, not on a choir or a finished song.
+- **Harmony** makes a duet, a trio or a small choir from one voice.
+- **Split**, **Duplicate**, **Normalize**, **Reverse**, **Fade In** and **Fade Out** edit the clip.
+
+### Other parts of the Studio
+
+- **Keys**: a piano on the screen. **Chord pads** play full chords with one touch. **Record notes**, edit them, and import or export MIDI.
+- **Drums**, **Loops** and **Sounds**: a drum machine and 40 ready sounds, including talking drum, log drum and highlife bell.
+- **Mixer**: volume, pan, tone, compressor, reverb and delay for each track. **Auto Balance** does a first mix for you.
+- **Lyrics**: words that stay open while you record.
+- **Tuner**: in **Settings**, for voice, guitar, bass, ukulele and violin.
+- **Assistant**: type what you want in plain words, for example "set up a slow worship session in G".
+
+### Finish
+
+- **Save** puts the mix in your Library.
+- **Export WAV** downloads it.
+- Your recordings stay on this device after a refresh, but they are not in your account. Use **Save** or **Export WAV** before you change phones or clear the browser.
+
+### Keys on a computer
+
+| Key | Action |
+|---|---|
+| Space | Play or pause |
+| R | Record |
+| X | Split the clip |
+| D | Duplicate |
+| 0 | Go to the start |
+| M / S | Mute / solo |
+| T | Settings and tuner |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+
+## Bring in a song made somewhere else
+
+1. Open **Studio** and press **Add track**.
+2. Choose **Import audio** and pick the file.
+3. Press **Save**. The song is now in your Library, and all the "on your own device" tools work on it.
+
+Only bring in songs you have the right to use.
+
+## Explore, Community and Workspaces
+
+- **Explore** has five starter songs: Frost Gospel Rise, Midnight Prayer, Cinematic Glory, Neon Altar and Still Waters. **Compose Song** fills in the Create page. **Arrange in Studio** opens the tempo and mood in the Studio.
+- **Community** has shared songs, likes, comments, follows and playlists, and a new song challenge every day. **My stats** shows real plays of your own shared songs.
+- **Share** on a song makes it public. Press it again to make the song private.
+- **Workspaces** are folders for choirs, albums or services.
+
+## When something goes wrong
+
+| What you see | What it means | What to do |
+|---|---|---|
+| "Lyria ... is not switched on yet" | Google does not give Lyria for free and the owner has not switched billing on | Press **Switch to Free AI & generate now**, or choose **Free** |
+| "All of today's Lyria songs have been used" | The site's daily limit is reached | Use **Free**, or come back tomorrow |
+| "The AI is very busy right now" | Too many people at once | Wait a minute and try again |
+| No credits left | The 3 for today are used | Wait for midnight UTC, or use the no-credit tools |
+| The first page takes about a minute | The free server was asleep | Wait. It is quick after that. |
+| The microphone is silent | The browser has no permission | Allow the microphone for the site, then check **Settings** > **Microphone** |
+| The song came out with no singing | The free voice was finished for the day, or **Instrumental** was on | Turn **Instrumental** off and try tomorrow, or sing it yourself in the Studio |
+
+## Contact
+
+FrostGospel is made by Anyi Fortune. Email: anyifortune33@gmail.com

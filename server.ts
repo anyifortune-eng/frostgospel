@@ -9,6 +9,14 @@ import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/so
 import { registerPersonaRoutes } from "./server/personas.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
 import { askAi } from "./server/ai.ts";
+import {
+  isFreePlanRefusal,
+  loadLyriaStatus,
+  LYRIA_OFF_OWNER_NOTE,
+  lyriaIsOff,
+  LyriaUnavailableError,
+  runLyria,
+} from "./server/lyriaGate.ts";
 import { firebaseConfigFile } from "./server/firebaseConfig.ts";
 import { buildEditPrompt, EDIT_KINDS, editedTitle, type EditKind } from "./server/editPrompts.ts";
 import {
@@ -95,7 +103,10 @@ const audioAi = new GoogleGenAI({
 
 /** Every song and song edit. One more try when Google is busy: the default (4 more) could mean waiting for many minutes. */
 const createMusic = (params: Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming) =>
-  mediaBetaAi.interactions.create(params, { timeout: 300_000, maxRetries: 1 });
+  runLyria(
+    () => mediaBetaAi.interactions.create(params, { timeout: 300_000, maxRetries: 1 }),
+    currentContext().isOwnerAdmin === true
+  );
 
 // ============================================================================
 // Persistent Local Studio Storage (JSON metadata + binary audio/covers)
@@ -591,6 +602,10 @@ function sanitizeFilename(input: string): string {
 }
 
 function formatApiError(err: unknown): { status: number; message: string } {
+  if (err instanceof LyriaUnavailableError) {
+    const ownerNote = err.reason === "off" && currentContext().isOwnerAdmin ? LYRIA_OFF_OWNER_NOTE : "";
+    return { status: 429, message: err.message + ownerNote };
+  }
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
 
@@ -605,14 +620,14 @@ function formatApiError(err: unknown): { status: number; message: string } {
     return {
       status: 403,
       message:
-        "Gemini API key is missing, invalid, or lacks permission. Check your billing-enabled API key in Settings > Secrets.",
+        "The AI engine did not accept this request. No credit was used. If it keeps happening, the site owner needs to check the Gemini key.",
     };
   }
   if (lower.includes("resource_exhausted") || lower.includes("429") || lower.includes("quota")) {
     return {
       status: 429,
       message:
-        "API quota or rate limit reached. Make sure a billing-enabled API key is selected in Settings > Secrets and try again shortly.",
+        "The AI is very busy right now. No credit was used. Please wait a minute and try again, or use the Free engine.",
     };
   }
   if (lower.includes("not_found") || lower.includes("404")) {
@@ -697,7 +712,11 @@ function estimateDurationFromBuffer(buffer: Buffer, mimeType: string): number | 
   return null;
 }
 
+/** Google's free plan has no picture model either. After such a refusal, ready-made covers are used and it looks again in an hour. */
+let coverArtOffUntil = 0;
+
 async function generateCoverArt(title: string, stylePrompt: string): Promise<string | null> {
+  if (Date.now() < coverArtOffUntil) return null;
   try {
     const prompt = `Minimalist high-contrast square album cover art for a song titled "${title.slice(0, 60)}". Musical mood and genre: ${stylePrompt.slice(0, 220)}. Atmospheric editorial photography, moody lighting, rich texture, deep slate and subtle frost tones, NO text, NO letters, NO words, NO logos.`;
     const interaction = await ai.interactions.create({
@@ -722,6 +741,7 @@ async function generateCoverArt(title: string, stylePrompt: string): Promise<str
     }
     return null;
   } catch (err) {
+    if (isFreePlanRefusal(err)) coverArtOffUntil = Date.now() + 3_600_000;
     console.warn("Optional cover art generation failed:", err instanceof Error ? err.message : err);
     return null;
   }
@@ -1573,6 +1593,7 @@ app.get("/api/state", (_req: Request, res: Response) => {
     settings: ctx.isOwnerAdmin ? state.settings : { ...state.settings, adminEmail: "" },
     customSettings: state.customSettings,
     account: { signedIn: Boolean(ctx.uid), isGuest: ctx.isGuest, storage: storageBackendName() },
+    engines: { lyriaOff: lyriaIsOff() },
   });
 });
 
@@ -4877,7 +4898,7 @@ app.post("/api/tracks/:id/cover", async (req: Request, res: Response) => {
         : track.stylePrompt || track.prompt;
     const coverUrl = await generateCoverArt(track.title, coverPrompt);
     if (!coverUrl) {
-      res.status(502).json({ error: "Unable to generate new cover art right now." });
+      res.status(502).json({ error: "AI cover art is not available right now. Your song keeps its present cover." });
       return;
     }
     track.coverUrl = coverUrl;
@@ -4924,6 +4945,7 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
 async function startServer() {
   ensureStorageDirs();
   const backendName = await initStore();
+  await loadLyriaStatus().catch(() => {});
   const legacyFile = path.join(DATA_DIR, "studio.json");
   if (!getCachedGlobal() && fs.existsSync(legacyFile)) {
     try {

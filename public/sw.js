@@ -2,7 +2,7 @@
  * Makes the app installable and lets the page shell open without a network.
  * It never touches /api (accounts, credits, songs, payments) or audio, so
  * signed-in data and playback are always live. Bump VERSION to refresh. */
-const VERSION = "fg-v1";
+const VERSION = "fg-v2";
 const SHELL = `shell-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 
@@ -38,8 +38,11 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL).then((c) => c.put("/", copy));
+          // Only the app page itself is kept for offline use, not other pages such as /guide.html.
+          if (res.ok && url.pathname === "/") {
+            const copy = res.clone();
+            caches.open(SHELL).then((c) => c.put("/", copy));
+          }
           return res;
         })
         .catch(() => caches.match("/").then((r) => r || Response.error()))

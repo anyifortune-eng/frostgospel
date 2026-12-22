@@ -179,6 +179,7 @@ export default function App() {
   const [isEditing, setIsEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [lyriaOff, setLyriaOff] = useState(false);
 
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
@@ -223,7 +224,9 @@ export default function App() {
           billing?: BillingStatus;
           settings?: AdminSettings;
           customSettings?: CustomSetting[];
+          engines?: { lyriaOff?: boolean };
         }>(res);
+        setLyriaOff(data.engines?.lyriaOff === true);
         if (Array.isArray(data.workspaces) && data.workspaces.length > 0) {
           setWorkspaces(data.workspaces);
         }
@@ -1688,6 +1691,7 @@ export default function App() {
                   elapsedSec={elapsedSec}
                   error={error}
                   errorCode={errorCode}
+                  lyriaOff={lyriaOff}
                   onDismissError={() => {
                     setError(null);
                     setErrorCode(null);

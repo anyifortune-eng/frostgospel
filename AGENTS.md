@@ -108,3 +108,6 @@ Do not delete code to make errors go away. Write the exact error and what you tr
 - A push to GitHub does NOT publish by itself: press Render > frostgospel > Manual Deploy > Deploy latest commit, then check the live page.
 - Secrets go only in Render > Environment or AI Studio > Secrets.
 - After changing any package, refresh the lock with the newest npm (`npx -y -p node@24 -p npm@11 -c 'npm install --package-lock-only'`). Render's npm 11 refuses a lock that only fits one computer; this broke the first build.
+
+## Lyria costs money
+Gemini's free plan covers text only. Songs with Lyria and AI covers need Google billing, which only Fortune may switch on. Always send songs through `createMusic()` (guard in `server/lyriaGate.ts`), never raise `LYRIA_DAILY_LIMIT` without asking him, and never tell visitors to change secrets. Update `public/guide.md` whenever a button, limit or tool changes.

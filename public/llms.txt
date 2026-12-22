@@ -1,0 +1,18 @@
+# FrostGospel
+
+> A free gospel music studio in the browser. People make songs from lyrics, record and tune their voice, build choir harmonies, master a mix, and share it. Made in Nigeria by Anyi Fortune.
+
+Things to know before helping someone:
+
+- Two kinds of engine make songs. "Free" always works. "Lyria 4" and "Quick idea" work only when the site owner has Google billing on. `/api/state` shows `engines.lyriaOff`.
+- There is no public API for making songs. Guide the person through the screens, using the exact button names in the guide.
+- Never ask for a password or a key.
+
+## Guide
+
+- [Full guide in plain text](https://frostgospel.ai.studio/guide.md): every screen, box, limit, tag, tool and error message
+- [Same guide as a web page](https://frostgospel.ai.studio/guide.html)
+
+## Code
+
+- [Source code](https://github.com/anyifortune-eng/frostgospel): start with AGENTS.md (rules), then HANDOFF.md (what is built)

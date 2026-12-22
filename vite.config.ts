@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {guideHtml} from './scripts/guideHtml.ts';
 
 // Render sets RENDER=true. There the site is frostgospel.com with Fortune's own Firebase project.
 const OWN_HOST = process.env.RENDER === 'true';
@@ -18,11 +19,16 @@ export default defineConfig(() => {
         name: 'own-site-address',
         transformIndexHtml: (html: string) => (OWN_HOST ? html.replaceAll(STUDIO_URL, OWN_URL) : html),
         closeBundle(error?: Error): void {
-          if (error || !OWN_HOST) return;
-          for (const name of ['robots.txt', 'sitemap.xml']) {
+          if (error) return;
+          const guide = path.resolve(import.meta.dirname, 'dist', 'guide.md');
+          if (fs.existsSync(guide)) {
+            fs.writeFileSync(guide.replace(/md$/, 'html'), guideHtml(fs.readFileSync(guide, 'utf-8')));
+          }
+          if (!OWN_HOST) return;
+          for (const name of ['robots.txt', 'sitemap.xml', 'llms.txt', 'guide.md', 'guide.html']) {
             const file = path.resolve(import.meta.dirname, 'dist', name);
             if (fs.existsSync(file)) {
-              fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replaceAll(STUDIO_URL, OWN_URL));
+              fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replaceAll(STUDIO_URL.slice(8), OWN_URL.slice(8)));
             }
           }
         },
