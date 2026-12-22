@@ -7,6 +7,9 @@
  *
  * Where data is kept:
  *  - FIREBASE_SERVICE_ACCOUNT set  -> Firestore (permanent, free Spark plan).
+ *  - running on Google Cloud (AI Studio publish sets K_SERVICE), no key
+ *                                  -> Firestore through the host's own identity,
+ *                                     used only after a real write + read works.
  *  - otherwise                     -> JSON files in ./data (fine for testing,
  *                                     but wiped on free hosts when they restart).
  *
@@ -101,20 +104,45 @@ const localBackend: Backend = {
   },
 };
 
+/** Writes a value and reads it back (8 s limit), so we never claim storage that does not work. */
+export async function proveStorageWorks(
+  ref: { set(data: Json): Promise<unknown>; get(): Promise<{ data(): unknown }> },
+  limitMs = 8000
+): Promise<void> {
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Firestore did not answer in time")), limitMs);
+  });
+  const check = async () => {
+    await ref.set({ stamp });
+    const back = (await ref.get()).data() as Json | undefined;
+    if (!back) throw new Error("Firestore did not return what was written");
+  };
+  try {
+    await Promise.race([check(), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function createFirestoreBackend(): Promise<Backend | null> {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
-  if (!raw) return null;
+  // AI Studio's Starter Tier does not let owners create key files, but a published
+  // app runs on Cloud Run, which has its own Google identity (no secret needed).
+  if (!raw && !process.env.K_SERVICE) return null;
   try {
-    const json = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf-8");
-    const serviceAccount = JSON.parse(json);
-    const { initializeApp, cert, getApps } = await import("firebase-admin/app");
+    const serviceAccount = raw
+      ? JSON.parse(raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf-8"))
+      : null;
+    const { initializeApp, cert, applicationDefault, getApps } = await import("firebase-admin/app");
     const { getFirestore } = await import("firebase-admin/firestore");
     const cfg = readJson(path.resolve(process.cwd(), "firebase-applet-config.json")) || {};
     const app =
       getApps()[0] ||
       initializeApp({
-        credential: cert(serviceAccount),
-        projectId: (serviceAccount.project_id as string) || (cfg.projectId as string),
+        credential: serviceAccount ? cert(serviceAccount) : applicationDefault(),
+        projectId: (serviceAccount?.project_id as string) || (cfg.projectId as string),
       });
     const databaseId =
       process.env.FIRESTORE_DATABASE_ID?.trim() || (cfg.firestoreDatabaseId as string) || "(default)";
@@ -122,6 +150,7 @@ async function createFirestoreBackend(): Promise<Backend | null> {
     db.settings({ ignoreUndefinedProperties: true });
     const globalRef = db.collection("frostgospel_global").doc("config");
     const users = db.collection("frostgospel_users");
+    if (!raw) await proveStorageWorks(db.collection("frostgospel_global").doc("storage_check"));
     const clean = (d: Json) => JSON.parse(JSON.stringify(d)) as Json;
     return {
       name: "firestore",
@@ -146,7 +175,9 @@ async function createFirestoreBackend(): Promise<Backend | null> {
     };
   } catch (err) {
     console.error(
-      "FIREBASE_SERVICE_ACCOUNT is set but could not be used; falling back to local files:",
+      raw
+        ? "FIREBASE_SERVICE_ACCOUNT is set but could not be used; falling back to local files:"
+        : "Firestore through the host's identity was refused; falling back to local files:",
       err instanceof Error ? err.message : err
     );
     return null;

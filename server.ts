@@ -812,8 +812,9 @@ function buildMusicPrompt(params: {
   }
 
   if (params.culturalResearch) {
+    // No artist names here: song models can refuse prompts that name real artists.
     parts.push(
-      `Regional & Artist Study (${params.culturalResearch.region}): reference artists ${params.culturalResearch.artistsStudied.join(", ")}. Vocal delivery: ${params.culturalResearch.vocalDelivery} Instrumentation: ${params.culturalResearch.instrumentationNotes}`
+      `Regional style (${params.culturalResearch.region}). Vocal delivery: ${params.culturalResearch.vocalDelivery} Instrumentation: ${params.culturalResearch.instrumentationNotes}`
     );
   }
   if (params.voiceDeliveryHint?.trim()) {

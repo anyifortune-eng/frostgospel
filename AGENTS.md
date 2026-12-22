@@ -64,7 +64,8 @@ Do them one at a time. After each, write the result in `HANDOFF.md`.
 Open a Lyria song → Inspect → try each edit once. Write which ones worked and the exact error for any that failed.
 
 ### 3.4 Permanent storage (only when the owner has added the keys)
-- Firestore: Secret `FIREBASE_SERVICE_ACCOUNT` = the full service-account JSON. Restart. The server log must say `Storage: Firestore (permanent)`.
+- Firestore on the AI Studio site: no key needed. The published server tries its own Google identity and keeps it only if a real write and read work (`server/store.ts`). `/api/state` must show `"storage":"firestore"`. The owner cannot create a key file on the Starter Tier.
+- Firestore on any other host (Render etc.): Secret `FIREBASE_SERVICE_ACCOUNT` = the full service-account JSON. Restart. The server log must say `Storage: Firestore (permanent)`.
 - Cloudinary: Secrets `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Make a song. Within a minute its audio link must start with `https://res.cloudinary.com/`.
 Never paste these values into code or chat.
 
