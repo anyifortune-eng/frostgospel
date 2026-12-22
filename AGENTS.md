@@ -99,3 +99,10 @@ Do not delete code to make errors go away. Write the exact error and what you tr
 - Never delete `public/googlec633d1488975b2ea.html`: it proves to Google Search Console that Fortune owns the site.
 - Keep `public/robots.txt`, `public/sitemap.xml`, the title, description and canonical link in `index.html`, and the readable text inside `<div id="root">`. That text must stay true to what the app does.
 - If the site address ever changes, update it in those files and add the new address in Search Console.
+
+## Two homes (do not mix them up)
+- frostgospel.com runs on Render (`render.yaml`, free plan) with Fortune's own Firebase project `frost-gospel-studio` (`firebase-own-config.json`).
+- frostgospel.ai.studio runs on AI Studio with the project AI Studio made (`firebase-applet-config.json`). Accounts and songs are separate.
+- Render sets `RENDER=true`; `vite.config.ts` and `server/firebaseConfig.ts` use it to choose the project and the site address. Never edit one without the other.
+- Database rules live in `firestore.rules`. After a change, publish them in BOTH Firebase projects.
+- Secrets go only in Render > Environment or AI Studio > Secrets.

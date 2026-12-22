@@ -4,9 +4,29 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+// Render sets RENDER=true. There the site is frostgospel.com with Fortune's own Firebase project.
+const OWN_HOST = process.env.RENDER === 'true';
+const STUDIO_URL = 'https://frostgospel.ai.studio';
+const OWN_URL = 'https://frostgospel.com';
+
 export default defineConfig(() => {
   return {
+    define: {__OWN_HOST__: JSON.stringify(OWN_HOST)},
     plugins: [
+      // Search engines and shared links must see the address of the host being built.
+      {
+        name: 'own-site-address',
+        transformIndexHtml: (html: string) => (OWN_HOST ? html.replaceAll(STUDIO_URL, OWN_URL) : html),
+        closeBundle(error?: Error): void {
+          if (error || !OWN_HOST) return;
+          for (const name of ['robots.txt', 'sitemap.xml']) {
+            const file = path.resolve(import.meta.dirname, 'dist', name);
+            if (fs.existsSync(file)) {
+              fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replaceAll(STUDIO_URL, OWN_URL));
+            }
+          }
+        },
+      },
       react(),
       tailwindcss(),
       // Copies src/assets into dist/ so root-relative URLs like

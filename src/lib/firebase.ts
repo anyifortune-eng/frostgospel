@@ -20,8 +20,14 @@ import {
   setDoc,
   updateDoc,
 } from "firebase/firestore";
-import firebaseConfig from "../../firebase-applet-config.json";
+import studioConfig from "../../firebase-applet-config.json";
+import ownConfig from "../../firebase-own-config.json";
 
+/** Set by vite.config.ts: true when built on Render (frostgospel.com), false on AI Studio. */
+declare const __OWN_HOST__: boolean;
+const firebaseConfig = __OWN_HOST__ ? ownConfig : studioConfig;
+
+export const firebaseProjectId = firebaseConfig.projectId;
 export const ADMIN_EMAIL = "anyifortune33@gmail.com";
 
 const app = initializeApp(firebaseConfig);

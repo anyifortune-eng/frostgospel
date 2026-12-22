@@ -19,6 +19,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "fs";
 import path from "path";
+import { firebaseConfigFile } from "./firebaseConfig.ts";
 
 export interface RequestContext {
   /** "u_<firebase uid>" for signed-in users. */
@@ -137,7 +138,7 @@ async function createFirestoreBackend(): Promise<Backend | null> {
       : null;
     const { initializeApp, cert, applicationDefault, getApps } = await import("firebase-admin/app");
     const { getFirestore } = await import("firebase-admin/firestore");
-    const cfg = readJson(path.resolve(process.cwd(), "firebase-applet-config.json")) || {};
+    const cfg = readJson(path.resolve(process.cwd(), firebaseConfigFile())) || {};
     const app =
       getApps()[0] ||
       initializeApp({

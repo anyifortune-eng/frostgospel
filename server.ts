@@ -9,6 +9,7 @@ import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/so
 import { registerPersonaRoutes } from "./server/personas.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
 import { askAi } from "./server/ai.ts";
+import { firebaseConfigFile } from "./server/firebaseConfig.ts";
 import { buildEditPrompt, EDIT_KINDS, editedTitle, type EditKind } from "./server/editPrompts.ts";
 import {
   analyzeVoiceForAiEar,
@@ -1380,7 +1381,7 @@ async function synthesizeVocalSections(params: {
 // ============================================================================
 const FIREBASE_PROJECT_ID = (() => {
   try {
-    const cfgPath = path.resolve(process.cwd(), "firebase-applet-config.json");
+    const cfgPath = path.resolve(process.cwd(), firebaseConfigFile());
     const raw = JSON.parse(fs.readFileSync(cfgPath, "utf-8")) as { projectId?: string };
     return raw.projectId || "";
   } catch {

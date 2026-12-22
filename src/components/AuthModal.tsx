@@ -2,6 +2,7 @@ import { ArrowLeft, Check, Eye, EyeOff, Loader2, Lock, Mail, User as UserIcon, X
 import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
 import {
+  firebaseProjectId,
   sendResetPassword,
   signInWithEmail,
   signUpWithEmail,
@@ -226,7 +227,7 @@ export function AuthModal({
               <p>{error}</p>
               {error.includes("Firebase Console") && (
                 <a
-                  href="https://console.firebase.google.com/project/yodeling-momentum-06t0w/authentication/providers"
+                  href={`https://console.firebase.google.com/project/${firebaseProjectId}/authentication/providers`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-block text-[11px] font-medium text-[#7DD3FC] hover:text-[#BAE6FD] underline underline-offset-2"
