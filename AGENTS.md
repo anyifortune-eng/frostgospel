@@ -105,5 +105,6 @@ Do not delete code to make errors go away. Write the exact error and what you tr
 - frostgospel.ai.studio runs on AI Studio with the project AI Studio made (`firebase-applet-config.json`). Accounts and songs are separate.
 - Render sets `RENDER=true`; `vite.config.ts` and `server/firebaseConfig.ts` use it to choose the project and the site address. Never edit one without the other.
 - Database rules live in `firestore.rules`. After a change, publish them in BOTH Firebase projects.
+- A push to GitHub does NOT publish by itself: press Render > frostgospel > Manual Deploy > Deploy latest commit, then check the live page.
 - Secrets go only in Render > Environment or AI Studio > Secrets.
 - After changing any package, refresh the lock with the newest npm (`npx -y -p node@24 -p npm@11 -c 'npm install --package-lock-only'`). Render's npm 11 refuses a lock that only fits one computer; this broke the first build.
