@@ -73,7 +73,7 @@ export function LibraryView({
       if (filter === "edited" && !t.parentTrackId) return false;
       if (workspaceFilter !== "all" && t.workspaceId !== workspaceFilter) return false;
       if (engineFilter === "frost-synth" && t.model !== "frost-synth") return false;
-      if (engineFilter === "lyria" && t.model === "frost-synth") return false;
+      if (engineFilter === "lyria" && !t.model.startsWith("lyria")) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||

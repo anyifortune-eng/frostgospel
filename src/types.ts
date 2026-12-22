@@ -17,7 +17,7 @@ export type VoicePersona =
 
 export type OutputFormat = "mp3" | "wav";
 
-export type ModelChoice = "lyria-4" | "lyria-3-clip-preview" | "frost-synth";
+export type ModelChoice = "lyria-4" | "lyria-3-clip-preview" | "frost-synth" | "ace-step";
 
 export type ImageModelChoice = "lyria-3.5" | "lyria-3-clip-preview";
 

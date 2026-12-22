@@ -12,7 +12,8 @@ FrostGospel is a gospel music studio that runs in a web browser on a phone or co
 - When someone asks what to paste, give one block for each box, in the order of the boxes, and stay inside the limits below.
 - Write original lyrics. Do not copy another artist's words, melody or voice. Describe a sound (highlife guitar, talking drum, call and response) instead of naming an artist.
 - Ask the person to sign in by themselves. Never ask for a password or a key.
-- Check which engine works before you recommend one. Open `/api/state` on the site: `"lyriaOff": true` means only the Free engine can make songs. `false` means Google has not refused a song so far. It does not prove that Lyria works.
+- Recommend **Free singer** first. It sings the words, needs no credits and works without Google billing.
+- Lyria may be off. Open `/api/state` on the site: `"lyriaOff": true` means it is. `false` means Google has not refused a song so far. It does not prove that Lyria works.
 - There is no public API for making songs. Use the screens.
 - If something is not in this guide, say you are not sure. Do not invent buttons.
 
@@ -26,13 +27,25 @@ FrostGospel is a gospel music studio that runs in a web browser on a phone or co
 
 | Engine on the Create page | What it makes | Limits |
 |---|---|---|
-| **Free** (instant music) | Music made on our server, saved as WAV. If you are signed in, a computer voice may also sing your words. That voice has a small daily amount shared by everybody, so some songs come out as music only. | Up to 4:00 |
+| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Made by ACE-Step, an open music engine, on Hugging Face. | Up to 4:00. About two songs a day for each internet connection, because Hugging Face gives every visitor a small free amount. People who share one network share that amount. |
+| **Instant** (free music) | Music made on our server, saved as WAV. If you are signed in, a simple computer voice may also sing. That voice has a small daily amount shared by everybody. | Up to 4:00. Uses 1 credit. |
 | **Lyria 4** (best + vocals) | A full song with real-sounding singing, made by Google. Needs sign-in. | Up to 4:00. Works only when the site owner has paid Google billing switched on. |
 | **Quick idea** (30-second clip) | A short clip by Google. Needs sign-in. | 30 seconds, MP3. Same billing rule. |
 
-When the small words under the Lyria buttons say **not on yet**, choose **Free**. A song that fails does not use a credit.
+When the small words under the Lyria buttons say **not on yet**, choose **Free singer**. A song that fails does not use a credit.
 
-Each free account gets 3 song credits a day. They come back at midnight UTC (1 a.m. in Lagos). A new song or a new version uses 1 credit. The tools that work on your own device, marked "no credits" below, use none.
+Each free account gets 3 song credits a day. They come back at midnight UTC (1 a.m. in Lagos). A song from Instant or Lyria, or a new version, uses 1 credit. Free singer uses none. The tools that work on your own device, marked "no credits" below, use none.
+
+## Ask the AI helper
+
+Press **Ask the AI helper** on a computer or **Ask AI** on a phone, then type what you want in English or Pidgin. Sign-in is needed. The helper does it on the screen:
+
+- writes a song, fills in the Create page and starts making it: "Write a highlife praise song about answered prayer and make it"
+- changes the song in the boxes: "Make it slower, with a woman singing"
+- opens a page, opens or plays one of your songs, or draws a new cover for it
+- answers questions about how to use the app
+
+It cannot delete, share, record, pay or change your account. For those, it tells you which button to press. It is an AI, so check what it writes.
 
 ## Create a song
 
@@ -56,8 +69,8 @@ At the top, choose how you want to work:
 | **Weirdness** | Low = normal, high = unusual | 0 to 100 |
 | **Style influence** | How closely to follow your style words | 0 to 100 |
 | **Structure** | Low = free-flowing, high = clear verse and chorus | 0 to 100 |
-| **Format** | MP3 or WAV (Lyria 4 only; Free is always WAV) | choose one |
-| **Generate custom album cover** | Asks AI for a picture. If AI pictures are not available, you get a ready-made cover. | on or off |
+| **Format** | MP3 or WAV (Lyria 4 only; Free singer is always MP3, Instant always WAV) | choose one |
+| **Generate custom album cover** | With Free singer, AI reads your words and draws a picture that fits the meaning. If the free pictures for the day are finished, you get a ready-made cover. | on or off |
 
 Good starting numbers: Weirdness 40, Style influence 75, Structure 60.
 
@@ -104,6 +117,10 @@ Open **Library** and tap a song. Three buttons matter most: **Share**, **Downloa
 ### Lyrics & Style
 
 Read or copy the words, save them as a text file, or press **Show on projector**. The projector fills the screen with up to four lines at a time. Use the arrow keys, the space bar, a church clicker or a tap to move. Press B for a black screen and Esc to close.
+
+### A new cover
+
+Press the small round arrow on the cover picture. AI reads the title and words and draws a new picture that fits them. It is free, with a small daily amount for each internet connection.
 
 ### Edit & Tools
 
@@ -195,13 +212,15 @@ Only bring in songs you have the right to use.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| "Lyria ... is not switched on yet" | Google does not give Lyria for free and the owner has not switched billing on | Press **Switch to Free AI & generate now**, or choose **Free** |
-| "All of today's Lyria songs have been used" | The site's daily limit is reached | Use **Free**, or come back tomorrow |
+| "Today's free sung songs ... are finished" | Hugging Face's free amount for this internet connection is used up | Press **Make instant music now**, wait for the time shown, or try on another network |
+| "The free singer is not answering" | The free engine is busy or closed for a while | Try again in a few minutes, or press **Make instant music now** |
+| "Lyria ... is not switched on yet" | Google does not give Lyria for free and the owner has not switched billing on | Press **Sing it with Free singer now** |
+| "All of today's Lyria songs have been used" | The site's daily limit is reached | Use **Free singer**, or come back tomorrow |
 | "The AI is very busy right now" | Too many people at once | Wait a minute and try again |
 | No credits left | The 3 for today are used | Wait for midnight UTC, or use the no-credit tools |
 | The first page takes about a minute | The free server was asleep | Wait. It is quick after that. |
 | The microphone is silent | The browser has no permission | Allow the microphone for the site, then check **Settings** > **Microphone** |
-| The song came out with no singing | The free voice was finished for the day, or **Instrumental** was on | Turn **Instrumental** off and try tomorrow, or sing it yourself in the Studio |
+| The song came out with no singing | **Instant** was chosen, or **Instrumental** was on | Choose **Free singer** and turn **Instrumental** off, or sing it yourself in the Studio |
 
 ## Contact
 

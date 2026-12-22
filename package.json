@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "test:social": "tsx server/social.test.ts",
     "test:personas": "tsx server/personas.test.ts",
-    "test": "npm run test:social && npm run test:personas && npm run test:master && npm run test:launch && npm run test:lyricvideo && npm run test:sounds && npm run test:voice && npm run test:keys && npm run test:sample && npm run test:midi && npm run test:tune && npm run test:studio && npm run test:harmony && npm run test:chords && npm run test:ai && npm run test:store && npm run test:newtools && npm run test:lyria",
+    "test": "npm run test:social && npm run test:personas && npm run test:master && npm run test:launch && npm run test:lyricvideo && npm run test:sounds && npm run test:voice && npm run test:keys && npm run test:sample && npm run test:midi && npm run test:tune && npm run test:studio && npm run test:harmony && npm run test:chords && npm run test:ai && npm run test:store && npm run test:newtools && npm run test:lyria && npm run test:free",
+    "test:free": "tsx server/freeEngines.test.ts",
     "test:lyria": "tsx server/lyriaGate.test.ts",
     "test:newtools": "tsx src/lib/newTools.test.ts",
     "test:master": "tsx src/lib/studioAudio.test.ts",
@@ -31,7 +32,9 @@
     "test:store": "tsx server/store.test.ts"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@google/genai": "^2.4.0",
+    "@gradio/client": "^2.9.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/multer": "^2.3.0",
     "@vitejs/plugin-react": "^6.1.1",

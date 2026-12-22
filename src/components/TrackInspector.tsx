@@ -219,7 +219,7 @@ export function TrackInspector({
               type="button"
               onClick={handleCoverRegen}
               disabled={coverBusy}
-              title="Generate new cover art"
+              title="Draw a new cover that fits the words"
               className="absolute bottom-1 right-1 p-1.5 rounded bg-black/75 text-white hover:bg-black opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-100"
             >
               {coverBusy ? (
@@ -266,7 +266,9 @@ export function TrackInspector({
               </button>
             )}
             <p className="text-[11px] text-slate-400 mt-1 font-mono tabular-nums">
-              {track.model === "frost-synth"
+              {track.model === "ace-step"
+                ? "Free singer"
+                : track.model === "frost-synth"
                 ? "FrostSynth"
                 : track.model === "lyria-4"
                 ? "Lyria 4"

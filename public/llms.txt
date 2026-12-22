@@ -4,7 +4,8 @@
 
 Things to know before helping someone:
 
-- Two kinds of engine make songs. "Free" always works. "Lyria 4" and "Quick idea" work only when the site owner has Google billing on. `/api/state` shows `engines.lyriaOff`.
+- "Free singer" is the engine to recommend: it sings the words, free, about two songs a day for each internet connection. "Instant" makes simple music. "Lyria 4" and "Quick idea" work only when the site owner has Google billing on.
+- Signed-in people can type to the AI helper inside the app ("Ask the AI helper"), and it does the steps for them.
 - There is no public API for making songs. Guide the person through the screens, using the exact button names in the guide.
 - Never ask for a password or a key.
 

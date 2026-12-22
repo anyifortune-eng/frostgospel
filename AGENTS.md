@@ -111,3 +111,6 @@ Do not delete code to make errors go away. Write the exact error and what you tr
 
 ## Lyria costs money
 Gemini's free plan covers text only. Songs with Lyria and AI covers need Google billing, which only Fortune may switch on. Always send songs through `createMusic()` (guard in `server/lyriaGate.ts`), never raise `LYRIA_DAILY_LIMIT` without asking him, and never tell visitors to change secrets. Update `public/guide.md` whenever a button, limit or tool changes.
+
+## Free engines
+Songs and covers from Hugging Face are called from the visitor's browser only, never from our server and never with a key of ours in the browser. If a page stops working, add another to the lists in `src/lib/freeSinger.ts`. Heavy work on the server must run in a worker, or Render restarts the site.

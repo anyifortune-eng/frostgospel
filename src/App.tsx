@@ -26,6 +26,9 @@ import { CommunityView } from "./components/CommunityView";
 import { usePwaInstall } from "./lib/pwa";
 import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
+import { HelperChat, HelperIcon } from "./components/HelperChat";
+import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
+import type { HelperAction } from "../server/assistant";
 import { BillingModal } from "./components/BillingModal";
 import { LaunchReminder } from "./components/LaunchReminder";
 import { ProComingSoon } from "./components/ProComingSoon";
@@ -92,11 +95,11 @@ Every waiting heart is made as one`,
   structure: 60,
   referenceStrength: 60,
   durationTarget: "90 seconds",
-  outputFormat: "wav",
-  model: "frost-synth",
+  outputFormat: "mp3",
+  model: "ace-step",
   imageModel: "lyria-3.5",
   workspaceId: "default",
-  generateCover: false,
+  generateCover: true,
 };
 
 const DEFAULT_BILLING: BillingStatus = {
@@ -180,6 +183,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [lyriaOff, setLyriaOff] = useState(false);
+  const [showHelper, setShowHelper] = useState(false);
 
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
@@ -537,14 +541,100 @@ export default function App() {
   }, [activeTrack, nav]);
 
   // Generate song via real-time SSE stream (FrostSynth Free AI or Lyria 4)
-  const runStreamGeneration = async (overrideModel?: ModelChoice) => {
-    const modelToUse = overrideModel ?? composer.model;
+  // Real singing for free: the song and its cover are made from this browser (src/lib/freeSinger.ts).
+  const runFreeSinger = async (c: ComposerState) => {
+    const simple = c.mode !== "custom";
+    const step = (id: string, label: string, detail: string, status: GenerationStep["status"]) =>
+      setGenerationSteps((prev) =>
+        prev.some((s) => s.id === id) ? prev.map((s) => (s.id === id ? { ...s, label, detail, status } : s)) : [...prev, { id, label, detail, status }]
+      );
+    setError(null);
+    setErrorCode(null);
+    const idea = c.description.trim();
+    if (simple ? !idea : !c.stylePrompt.trim() && !c.lyrics.trim()) {
+      setError(simple ? "Please describe the song you want to create." : "Please enter a style or lyrics.");
+      return;
+    }
+    setGenerationSteps([]);
+    setGenerationLabel("Making your song...");
+    setIsGenerating(true);
+    try {
+      let { title, lyrics, stylePrompt } = c;
+      if (simple || (!c.instrumental && !lyrics.trim())) {
+        step("words", "Writing the words", "Lyrics and style for your idea", "active");
+        const res = await fetch("/api/lyrics/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ topic: simple ? idea : title, style: simple ? idea.slice(0, 300) : stylePrompt }),
+        });
+        const made = await readJsonResponse<{ title?: string; lyrics?: string; stylePrompt?: string; error?: string }>(res);
+        if (!res.ok || !made.lyrics) throw new Error(made.error || "The words could not be written. Please try again.");
+        lyrics = made.lyrics;
+        title = title.trim() || made.title || "";
+        if (simple) stylePrompt = made.stylePrompt || idea;
+        step("words", "Writing the words", "Ready", "done");
+      }
+      step("singing", "Singing and playing", "The free engine is making your song, often under a minute", "active");
+      const { FreeLimitError, makeFreeCover, makeFreeSong } = await import("./lib/freeSinger");
+      const coverArt = c.generateCover ? makeFreeCover({ title, style: stylePrompt, lyrics: c.instrumental ? "" : lyrics }).catch(() => null) : null;
+      const target = parseDurationTarget(c.durationTarget);
+      let song;
+      try {
+        song = await makeFreeSong(
+          { style: stylePrompt, lyrics, seconds: Math.min(FREE_MAX_DURATION_SEC, target.isAuto ? 120 : target.totalSec), instrumental: c.instrumental },
+          c.vocalGender,
+          (text) => step("singing", "Singing and playing", text || "The free engine is making your song, often under a minute", "active")
+        );
+      } catch (err) {
+        setErrorCode(err instanceof FreeLimitError ? "SINGER_LIMIT" : "SINGER_BUSY");
+        throw err;
+      }
+      step("singing", "Singing and playing", "Ready", "done");
+      step("saving", "Finishing", coverArt ? "Drawing the cover and saving" : "Saving to your Library", "active");
+      const form = new FormData();
+      form.append("audio", song.mp3, "song.mp3");
+      const cover = await coverArt;
+      if (cover) form.append("cover", cover, "cover.jpg");
+      for (const [k, v] of Object.entries({
+        title,
+        durationSec: String(song.durationSec),
+        stylePrompt,
+        prompt: simple ? idea : stylePrompt,
+        lyrics: c.instrumental ? "" : lyrics,
+        excludeStyles: c.excludeStyles,
+        instrumental: String(c.instrumental),
+        vocalGender: c.vocalGender,
+        workspaceId: c.workspaceId,
+      }))
+        form.append(k, v);
+      const res = await fetch("/api/tracks/save-generated", { method: "POST", body: form });
+      const created = await readJsonResponse<Track & { error?: string }>(res);
+      if (!res.ok) throw new Error(created.error || "The song could not be saved.");
+      step("saving", "Finishing", "Ready to play", "done");
+      setTracks((prev) => [created, ...prev]);
+      setActiveTrackId(created.id);
+      setSelectedTrackId(created.id);
+      setIsPlaying(true);
+    } catch (err) {
+      setGenerationSteps((prev) => prev.map((s) => (s.status === "active" ? { ...s, status: "error" } : s)));
+      setError(err instanceof Error ? err.message : "The song could not be made.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const runStreamGeneration = async (overrideModel?: ModelChoice, c: ComposerState = composer) => {
+    const modelToUse = overrideModel ?? c.model;
+    if (modelToUse === "ace-step") {
+      await runFreeSinger(c);
+      return;
+    }
     const formatToUse: OutputFormat =
       modelToUse === "frost-synth"
         ? "wav"
         : modelToUse === "lyria-3-clip-preview"
         ? "mp3"
-        : composer.outputFormat;
+        : c.outputFormat;
 
     setError(null);
     setErrorCode(null);
@@ -577,23 +667,23 @@ export default function App() {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
-          mode: composer.mode === "custom" ? "custom" : "simple",
-          description: composer.description,
-          title: composer.title,
-          stylePrompt: composer.stylePrompt,
-          excludeStyles: composer.excludeStyles,
-          lyrics: composer.lyrics,
-          instrumental: composer.instrumental,
-          vocalGender: composer.vocalGender,
-          voicePersona: composer.voicePersona,
-          weirdness: composer.weirdness,
-          styleInfluence: composer.styleInfluence,
-          structure: composer.structure,
-          durationTarget: composer.durationTarget,
+          mode: c.mode === "custom" ? "custom" : "simple",
+          description: c.description,
+          title: c.title,
+          stylePrompt: c.stylePrompt,
+          excludeStyles: c.excludeStyles,
+          lyrics: c.lyrics,
+          instrumental: c.instrumental,
+          vocalGender: c.vocalGender,
+          voicePersona: c.voicePersona,
+          weirdness: c.weirdness,
+          styleInfluence: c.styleInfluence,
+          structure: c.structure,
+          durationTarget: c.durationTarget,
           outputFormat: formatToUse,
           model: modelToUse,
-          workspaceId: composer.workspaceId,
-          generateCover: composer.generateCover,
+          workspaceId: c.workspaceId,
+          generateCover: c.generateCover,
         }),
       });
 
@@ -663,8 +753,10 @@ export default function App() {
   };
 
   const handleSwitchToFreeAndGenerate = () => {
-    setComposer((prev) => ({ ...prev, model: "frost-synth", outputFormat: "wav" }));
-    runStreamGeneration("frost-synth").catch(() => {});
+    // Lyria is off: use the free singer. The free singer is finished for today: use instant music.
+    const next: ModelChoice = errorCode === "QUOTA_EXHAUSTED" ? "ace-step" : "frost-synth";
+    setComposer((prev) => ({ ...prev, model: next, outputFormat: next === "ace-step" ? "mp3" : "wav" }));
+    runStreamGeneration(next).catch(() => {});
   };
 
   const refreshBilling = useCallback(async () => {
@@ -864,18 +956,62 @@ export default function App() {
 
   const handleRegenerateCover = async (track: Track) => {
     try {
-      const res = await fetch(`/api/tracks/${track.id}/cover`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ style: track.stylePrompt }),
-      });
-      const data = await readJsonResponse<Track & { error?: string }>(res);
-      if (!res.ok) throw new Error(data.error || "Cover generation failed.");
-      const updated = data as Track;
+      const { makeFreeCover } = await import("./lib/freeSinger");
+      const cover = await makeFreeCover({ title: track.title, style: track.stylePrompt, lyrics: track.lyrics });
+      const form = new FormData();
+      form.append("cover", cover, "cover.jpg");
+      const res = await fetch(`/api/tracks/${track.id}/cover-file`, { method: "POST", body: form });
+      const updated = await readJsonResponse<Track & { error?: string }>(res);
+      if (!res.ok) throw new Error(updated.error || "The new cover could not be saved.");
       setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      showToast(`New cover ready for "${track.title}".`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update cover art.");
+      showToast(err instanceof Error ? err.message : "Could not make a new cover.", "err");
     }
+  };
+
+  /** Carries out what the AI helper chose. Only these few safe things are possible. */
+  const runHelperActions = (actions: HelperAction[]): string[] => {
+    const done: string[] = [];
+    let next = composer;
+    for (const a of actions) {
+      const song = "songId" in a ? tracks.find((t) => t.id === a.songId) : undefined;
+      if (a.type === "open_page") {
+        setNav(a.page);
+        done.push(`Opened ${a.page.charAt(0).toUpperCase() + a.page.slice(1)}`);
+      } else if (a.type === "fill_song") {
+        next = {
+          ...next,
+          mode: "custom",
+          title: a.title ?? next.title,
+          stylePrompt: a.style ?? next.stylePrompt,
+          lyrics: a.lyrics ?? next.lyrics,
+          excludeStyles: a.exclude ?? next.excludeStyles,
+          vocalGender: a.singer ?? next.vocalGender,
+          instrumental: a.instrumental ?? next.instrumental,
+          durationTarget: a.seconds ? `${a.seconds} seconds` : next.durationTarget,
+        };
+        setComposer(next);
+        setNav("create");
+        done.push("Filled in the Create page");
+      } else if (a.type === "make_song") {
+        setNav("create");
+        if (isGenerating) done.push("Another song is still being made, so this one has not started");
+        else {
+          void runStreamGeneration(undefined, next);
+          done.push("Started making the song");
+        }
+      } else if (song && a.type === "make_cover") {
+        void handleRegenerateCover(song);
+        done.push(`Drawing a new cover for "${song.title}"`);
+      } else if (song) {
+        setNav("library");
+        setSelectedTrackId(song.id);
+        if (a.type === "play_song") handlePlay(song);
+        done.push(a.type === "play_song" ? `Playing "${song.title}"` : `Opened "${song.title}"`);
+      }
+    }
+    return done;
   };
 
   const handleTogglePublic = async (track: Track) => {
@@ -1097,7 +1233,7 @@ export default function App() {
       if (feedFilter === "instrumental" && !t.instrumental) return false;
       if (feedFilter === "pinned" && !t.pinned) return false;
       if (feedFilter === "frost-synth" && t.model !== "frost-synth") return false;
-      if (feedFilter === "lyria" && t.model === "frost-synth") return false;
+      if (feedFilter === "lyria" && !t.model.startsWith("lyria")) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -1238,6 +1374,14 @@ export default function App() {
           FrostGospel
         </button>
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowHelper(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#7DD3FC] text-xs font-semibold text-[#0A0D12] whitespace-nowrap"
+          >
+            <HelperIcon className="w-3.5 h-3.5" />
+            Ask AI
+          </button>
           {authReady && !authUser && (
             <button
               type="button"
@@ -1282,6 +1426,17 @@ export default function App() {
             </button>
           </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              setShowHelper(true);
+              setMobileMenuOpen(false);
+            }}
+            className="hidden lg:flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-sm font-semibold text-[#0A0D12]"
+          >
+            <HelperIcon className="w-4 h-4" />
+            Ask the AI helper
+          </button>
           <nav className="flex flex-col gap-5" aria-label="Main navigation">
             <div className="space-y-1">
               <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
@@ -1788,7 +1943,9 @@ export default function App() {
                           {composer.title.trim() || "Generating your track"}
                         </p>
                         <p className="text-xs text-slate-400 truncate mt-0.5">
-                          {composer.model === "frost-synth"
+                          {composer.model === "ace-step"
+                            ? "Free singer · real voice"
+                            : composer.model === "frost-synth"
                             ? "FrostSynth · Free AI Composer"
                             : composer.model === "lyria-3-clip-preview"
                             ? "Lyria 3 · 30s Clip"
@@ -2215,6 +2372,26 @@ export default function App() {
           );
         })}
       </nav>
+
+      {showHelper && (
+        <HelperChat
+          signedIn={Boolean(authUser)}
+          onSignIn={() => setShowAuthModal(true)}
+          onClose={() => setShowHelper(false)}
+          getNow={() => ({
+            page: nav,
+            makingASong: isGenerating,
+            title: composer.title,
+            style: composer.stylePrompt,
+            lyrics: composer.lyrics,
+            singer: composer.vocalGender,
+            instrumental: composer.instrumental,
+            length: composer.durationTarget,
+            engine: composer.model,
+          })}
+          onActions={runHelperActions}
+        />
+      )}
 
       {/* Non-blocking Toast Feedback */}
       {toastOverlay}

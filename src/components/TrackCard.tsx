@@ -72,7 +72,9 @@ export function TrackCard({
 
   const durationLabel = formatDuration(track.durationSec);
   const modelLabel =
-    track.model === "frost-synth"
+    track.model === "ace-step"
+      ? "Free singer"
+      : track.model === "frost-synth"
       ? "FrostSynth"
       : track.model === "lyria-4"
       ? "Lyria 4"

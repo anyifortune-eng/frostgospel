@@ -528,7 +528,7 @@ export function CreatePanel({
       outputFormat:
         nextModel === "frost-synth"
           ? "wav"
-          : nextModel === "lyria-3-clip-preview"
+          : nextModel === "lyria-3-clip-preview" || nextModel === "ace-step"
           ? "mp3"
           : prev.outputFormat,
     }));
@@ -568,7 +568,18 @@ export function CreatePanel({
 
         {(composer.mode === "simple" || composer.mode === "custom") && (
           <div className="flex items-center gap-2">
-            <div className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#090C11] border border-white/[0.06]">
+            <div className="flex-1 grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#090C11] border border-white/[0.06]">
+              <button
+                type="button"
+                onClick={() => selectEngine("ace-step")}
+                title="Free, with a real-sounding singer. About two songs a day for each internet connection."
+                className={`py-1.5 px-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                  composer.model === "ace-step" ? "bg-[#152436] text-[#7DD3FC]" : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <span className="block">Free singer</span>
+                <span className="block text-[9px] font-normal opacity-70">real voice</span>
+              </button>
               <button
                 type="button"
                 onClick={() => selectEngine("frost-synth")}
@@ -579,8 +590,8 @@ export function CreatePanel({
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                <span className="block">Free</span>
-                <span className="block text-[9px] font-normal opacity-70">instant music</span>
+                <span className="block">Instant</span>
+                <span className="block text-[9px] font-normal opacity-70">free music</span>
               </button>
               <button
                 type="button"
@@ -635,13 +646,18 @@ export function CreatePanel({
             </button>
           </div>
         )}
+        {composer.model === "ace-step" && (composer.mode === "simple" || composer.mode === "custom") && !error && (
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            Free singer uses no credits. You can make about two songs a day on each internet connection. Your words go to ACE-Step, a free music engine on Hugging Face.
+          </p>
+        )}
         {lyriaOff &&
           !error &&
-          (composer.model !== "frost-synth" || composer.mode === "image" || composer.mode === "reference") && (
+          (composer.model.startsWith("lyria") || composer.mode === "image" || composer.mode === "reference") && (
             <div role="status" className="rounded-lg bg-amber-400/10 border border-amber-400/25 px-3 py-2 text-xs text-amber-100 leading-relaxed">
               {composer.mode === "image" || composer.mode === "reference"
-                ? "Songs from a picture or a reference file need Lyria, which is not switched on yet. Simple and Custom work now with the Free engine."
-                : "Lyria is not switched on yet. Choose Free above to make a song now."}
+                ? "Songs from a picture or a reference file need Lyria, which is not switched on yet. Simple and Custom work now with Free singer."
+                : "Lyria is not switched on yet. Choose Free singer above to make a song now."}
             </div>
           )}
         {(error || helperError) && (
@@ -660,13 +676,13 @@ export function CreatePanel({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            {errorCode === "QUOTA_EXHAUSTED" && (
+            {(errorCode === "QUOTA_EXHAUSTED" || errorCode === "SINGER_LIMIT" || errorCode === "SINGER_BUSY") && (
               <button
                 type="button"
                 onClick={onSwitchToFreeAndGenerate}
                 className="w-full py-1.5 px-3 rounded-md bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] font-semibold text-xs transition-colors"
               >
-                Switch to Free AI & generate now
+                {errorCode === "QUOTA_EXHAUSTED" ? "Sing it with Free singer now" : "Make instant music now"}
               </button>
             )}
             {(errorCode === "CREDITS_EXHAUSTED" || errorCode === "DURATION_UPGRADE_REQUIRED") && (
@@ -1660,7 +1676,7 @@ export function CreatePanel({
                               ? true
                               : fmt === "wav" &&
                                 (composer.mode === "simple" || composer.mode === "custom") &&
-                                composer.model === "lyria-3-clip-preview"
+                                (composer.model === "lyria-3-clip-preview" || composer.model === "ace-step")
                           }
                           onClick={() =>
                             setComposer((prev) => ({ ...prev, outputFormat: fmt }))
