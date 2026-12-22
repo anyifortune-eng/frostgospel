@@ -4,16 +4,20 @@ import {
   ChevronUp,
   Clock,
   Dices,
+  Globe,
   ImagePlus,
   Loader2,
   Lock,
+  Mic,
   RotateCcw,
   Sparkles,
+  Square,
   Upload,
   Wand2,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { blobToWavFile } from "../lib/audioEncode";
 import {
   formatMinutesSeconds,
   FREE_MAX_DURATION_SEC,
@@ -34,8 +38,30 @@ import type {
   ModelChoice,
   OutputFormat,
   VocalGender,
+  VoicePersona,
   Workspace,
 } from "../types";
+
+const AI_VOICE_OPTIONS: Array<{ id: VoicePersona; label: string; hint: string }> = [
+  { id: "auto", label: "Auto Best", hint: "Matches vocal style" },
+  { id: "Aoede", label: "Aoede", hint: "Rich warm alto lead" },
+  { id: "Kore", label: "Kore", hint: "Soulful bright soprano" },
+  { id: "Leda", label: "Leda", hint: "Silky expressive lead" },
+  { id: "Zephyr", label: "Zephyr", hint: "Airy modern worship" },
+  { id: "Fenrir", label: "Fenrir", hint: "Deep powerful baritone" },
+  { id: "Orus", label: "Orus", hint: "Warm gospel tenor" },
+  { id: "Charon", label: "Charon", hint: "Smooth velvet bass-lead" },
+  { id: "Puck", label: "Puck", hint: "Bright upbeat praise" },
+];
+
+interface CulturalResearchPreview {
+  region: string;
+  artistsStudied: string[];
+  vocalDelivery: string;
+  recommendedVoice: VoicePersona;
+  suggestedBpm: number;
+  builtIn?: boolean;
+}
 
 export interface ComposerState {
   mode: CreationMode;
@@ -46,6 +72,7 @@ export interface ComposerState {
   lyrics: string;
   instrumental: boolean;
   vocalGender: VocalGender;
+  voicePersona: VoicePersona;
   weirdness: number;
   styleInfluence: number;
   /** 0 = free-flowing, 100 = clear verse/chorus sections. */
@@ -77,6 +104,10 @@ interface CreatePanelProps {
   onGenerateTrack: () => Promise<void>;
   onGenerateFromImage: (file: File) => Promise<void>;
   onGenerateFromReference: (file: File) => Promise<void>;
+  onGenerateWithVoice: (
+    file: File,
+    voiceUsage?: "ai-ear" | "blend-recording"
+  ) => Promise<void>;
   onResetComposer?: () => void;
   /** A clip from Sample & Mashup to put in the Reference file slot. */
   pendingReferenceFile?: File | null;
@@ -100,6 +131,7 @@ export function CreatePanel({
   onGenerateTrack,
   onGenerateFromImage,
   onGenerateFromReference,
+  onGenerateWithVoice,
   onResetComposer,
   pendingReferenceFile,
   onPendingReferenceConsumed,
@@ -110,6 +142,17 @@ export function CreatePanel({
   const [showLyricHelper, setShowLyricHelper] = useState(false);
   const [isWritingLyrics, setIsWritingLyrics] = useState(false);
   const [isEnhancing, setIsEnhancing] = useState(false);
+  const [isResearchingStyle, setIsResearchingStyle] = useState(false);
+  const [styleResearch, setStyleResearch] = useState<CulturalResearchPreview | null>(null);
+  const [userVoiceFile, setUserVoiceFile] = useState<File | null>(null);
+  const [userVoicePreviewUrl, setUserVoicePreviewUrl] = useState<string | null>(null);
+  const [voiceUsage, setVoiceUsage] = useState<"ai-ear" | "blend-recording">("ai-ear");
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
+  const voiceInputRef = useRef<HTMLInputElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recordTimerRef = useRef<number | null>(null);
   const [helperError, setHelperError] = useState<string | null>(null);
   const [helperNote, setHelperNote] = useState<string | null>(null);
 
@@ -291,16 +334,165 @@ export function CreatePanel({
       );
       return;
     }
+    if (!composer.instrumental && userVoiceFile) {
+      if (!signedIn) {
+        setHelperError("Please sign in to use Voice Reference (AI Ear).");
+        return;
+      }
+      await onGenerateWithVoice(userVoiceFile, voiceUsage);
+      return;
+    }
     await onGenerateTrack();
   };
 
+  useEffect(() => {
+    return () => {
+      if (userVoicePreviewUrl) URL.revokeObjectURL(userVoicePreviewUrl);
+    };
+  }, [userVoicePreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        try { recorderRef.current.stop(); } catch {}
+      }
+      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const stopMicTracks = () => {
+    if (recordTimerRef.current !== null) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  };
+
+  const setCleanVoiceFile = (wavFile: File) => {
+    if (userVoicePreviewUrl) URL.revokeObjectURL(userVoicePreviewUrl);
+    setUserVoiceFile(wavFile);
+    setUserVoicePreviewUrl(URL.createObjectURL(wavFile));
+    setComposer((prev) => ({ ...prev, instrumental: false }));
+  };
+
+  const clearUserVoice = () => {
+    if (userVoicePreviewUrl) URL.revokeObjectURL(userVoicePreviewUrl);
+    setUserVoiceFile(null);
+    setUserVoicePreviewUrl(null);
+  };
+
+  const handleResearchCountryStyle = async () => {
+    setHelperError(null);
+    const seedPrompt =
+      composer.mode === "custom"
+        ? `${composer.stylePrompt} ${composer.title} ${composer.lyrics.slice(0, 120)}`.trim()
+        : `${composer.description} ${composer.title}`.trim();
+    if (!seedPrompt) {
+      setHelperError(
+        "Type a country, style, or artist first (e.g. Nigerian worship like GUC, or American gospel like Maverick City)."
+      );
+      return;
+    }
+    setIsResearchingStyle(true);
+    try {
+      const res = await fetch("/api/research/style", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: seedPrompt, vocalGender: composer.vocalGender }),
+      });
+      const data = await readJsonResponse<CulturalResearchPreview & { error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || "Could not research style.");
+      setStyleResearch(data);
+      if (composer.voicePersona === "auto" && data.recommendedVoice) {
+        setComposer((prev) => ({ ...prev, voicePersona: data.recommendedVoice }));
+      }
+    } catch (err) {
+      setHelperError(err instanceof Error ? err.message : "Style research failed.");
+    } finally {
+      setIsResearchingStyle(false);
+    }
+  };
+
+  const handleVoiceUpload = async (file: File | null) => {
+    if (!file) return;
+    setHelperError(null);
+    try {
+      const { file: wavFile } = await blobToWavFile(file, file.name, 24000);
+      setCleanVoiceFile(wavFile);
+    } catch (err) {
+      setHelperError(err instanceof Error ? err.message : "Could not decode that audio file. Use MP3, WAV, M4A, or WebM.");
+    }
+  };
+
+  const toggleVoiceRecording = async () => {
+    setHelperError(null);
+    if (isRecordingVoice) {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
+      setIsRecordingVoice(false);
+      stopMicTracks();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setHelperError("Microphone recording is not supported in this browser.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const rec = new MediaRecorder(stream);
+      recorderRef.current = rec;
+      const chunks: BlobPart[] = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      rec.onstop = async () => {
+        stopMicTracks();
+        const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+        if (blob.size < 256) return;
+        try {
+          const { file } = await blobToWavFile(blob, "my-vocal-take.wav", 24000);
+          setCleanVoiceFile(file);
+        } catch (err) {
+          setHelperError(err instanceof Error ? err.message : "Could not process recorded audio.");
+        }
+      };
+      rec.start();
+      setRecordSec(0);
+      setIsRecordingVoice(true);
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordSec((s) => {
+          if (s + 1 >= 90) {
+            if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
+            setIsRecordingVoice(false);
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } catch {
+      setHelperError("Microphone permission was denied. Allow mic access or upload an audio file.");
+    }
+  };
+
+  const usingVoiceInput = !composer.instrumental && Boolean(userVoiceFile);
   const activeModeLabel =
     composer.mode === "simple"
-      ? composer.instrumental
+      ? usingVoiceInput
+        ? voiceUsage === "ai-ear"
+          ? "Generate Song from My Voice"
+          : "Blend Voice & Studio Band"
+        : composer.instrumental
         ? "Create Instrumental"
         : "Create Song"
       : composer.mode === "custom"
-      ? composer.instrumental
+      ? usingVoiceInput
+        ? voiceUsage === "ai-ear"
+          ? "Generate Song from My Voice"
+          : "Blend Voice & Studio Band"
+        : composer.instrumental
         ? "Create Instrumental"
         : "Create Custom Song"
       : composer.mode === "image"
@@ -992,6 +1184,152 @@ export function CreatePanel({
                 placeholder="Keep this piano progression on its timeline and arrange a full modern gospel band with warm drums, Hammond organ, and choir harmonies around it."
                 className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs text-[#E6ECF5] placeholder:text-slate-600 focus:border-[#7DD3FC]/60 focus:outline-none resize-none leading-relaxed"
               />
+            </div>
+          </div>
+        )}
+
+        {/* AI SINGING VOICE, ARTIST STUDY & AI-EAR VOICE REFERENCE */}
+        {(composer.mode === "simple" || composer.mode === "custom") && !composer.instrumental && (
+          <div className="border-t border-white/[0.06] pt-3.5 space-y-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="ai-lead-voice" className="text-xs font-medium text-slate-300">
+                  AI Singing Voice &amp; Artist Study
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleResearchCountryStyle()}
+                  disabled={isResearchingStyle}
+                  className="inline-flex items-center gap-1 text-[11px] text-[#7DD3FC] hover:text-[#BAE6FD] disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  {isResearchingStyle ? <Loader2 className="w-3 h-3 animate-spin" /> : <Globe className="w-3 h-3" />}
+                  Study Country / Artists
+                </button>
+              </div>
+              <select
+                id="ai-lead-voice"
+                value={composer.voicePersona}
+                onChange={(e) =>
+                  setComposer((prev) => ({
+                    ...prev,
+                    voicePersona: e.target.value as VoicePersona,
+                  }))
+                }
+                className="w-full rounded-md bg-[#090C11] border border-white/[0.08] px-2.5 py-2 text-xs text-[#E6ECF5] focus:border-[#7DD3FC]/60 focus:outline-none"
+              >
+                {AI_VOICE_OPTIONS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} — {v.hint}
+                  </option>
+                ))}
+              </select>
+
+              {styleResearch && (
+                <div className="p-2.5 rounded-md bg-[#111824] border border-[#7DD3FC]/25 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[#BAE6FD]">
+                      {styleResearch.region} · {styleResearch.suggestedBpm} BPM
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      Voice: {styleResearch.recommendedVoice}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-snug">
+                    Studying: {styleResearch.artistsStudied.join(", ")}
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {styleResearch.vocalDelivery}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 rounded-lg bg-[#090C11] border border-white/[0.08] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium text-slate-200">Voice Reference (AI Ear)</p>
+                  <p className="text-[11px] text-slate-500">
+                    Record or upload your voice — AI listens to your melody &amp; sings your song
+                  </p>
+                </div>
+                {userVoiceFile && (
+                  <button
+                    type="button"
+                    onClick={clearUserVoice}
+                    aria-label="Remove voice reference"
+                    className="p-1 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <input
+                ref={voiceInputRef}
+                type="file"
+                accept="audio/*"
+                onChange={(e) => void handleVoiceUpload(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void toggleVoiceRecording()}
+                  className={`py-1.5 px-2.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors ${
+                    isRecordingVoice
+                      ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                      : "bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-slate-200"
+                  }`}
+                >
+                  {isRecordingVoice ? (
+                    <>
+                      <Square className="w-3 h-3 fill-current" />
+                      Stop ({formatMinutesSeconds(recordSec)})
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-3.5 h-3.5 text-[#7DD3FC]" />
+                      Record Voice
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => voiceInputRef.current?.click()}
+                  className="py-1.5 px-2.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-slate-200 transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#7DD3FC]" />
+                  Upload Voice
+                </button>
+              </div>
+
+              {userVoiceFile && userVoicePreviewUrl && (
+                <div className="space-y-2 pt-1">
+                  <audio controls src={userVoicePreviewUrl} className="w-full h-8" />
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#111620] border border-white/[0.06]">
+                    {(
+                      [
+                        { id: "ai-ear", label: "AI Ear Sings" },
+                        { id: "blend-recording", label: "Use Raw Clip" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setVoiceUsage(opt.id)}
+                        className={`py-1 px-2 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          voiceUsage === opt.id
+                            ? "bg-[#192230] text-[#7DD3FC]"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

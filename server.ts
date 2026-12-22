@@ -11,9 +11,16 @@ import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
 import { askAi } from "./server/ai.ts";
 import { buildEditPrompt, EDIT_KINDS, editedTitle, type EditKind } from "./server/editPrompts.ts";
 import {
+  analyzeVoiceForAiEar,
+  researchCulturalArtistStyle,
+  synthesizeVocalSections as synthesizeVocalSectionsRemote,
+  type CulturalResearchProfile,
+} from "./server/musicResearch.ts";
+import {
   renderScoreToWav,
   type MusicalScore,
   type SynthInstrumentStyle,
+  type VocalSectionClip,
 } from "./server/synthEngine.ts";
 import {
   currentContext,
@@ -72,6 +79,15 @@ const mediaBetaAi = new GoogleGenAI({
   apiVersion: "v1beta",
   httpOptions: {
     timeout: 300_000,
+    headers: { "User-Agent": "aistudio-build" },
+  },
+});
+
+const audioAi = new GoogleGenAI({
+  apiKey,
+  apiVersion: "v1beta",
+  httpOptions: {
+    timeout: 45_000,
     headers: { "User-Agent": "aistudio-build" },
   },
 });
@@ -724,6 +740,8 @@ function buildMusicPrompt(params: {
   /** 0 = free-flowing, 100 = clear verse/chorus/bridge sections. */
   structure?: number;
   durationTarget: string;
+  culturalResearch?: CulturalResearchProfile;
+  voiceDeliveryHint?: string;
 }): string {
   const parts: string[] = [];
 
@@ -791,6 +809,15 @@ function buildMusicPrompt(params: {
     parts.push("Experimental arrangement with unconventional chord progressions, textures, and bold dynamic shifts.");
   } else if (params.weirdness <= 25) {
     parts.push("Polished, accessible, radio-ready song structure and familiar harmonic progressions.");
+  }
+
+  if (params.culturalResearch) {
+    parts.push(
+      `Regional & Artist Study (${params.culturalResearch.region}): reference artists ${params.culturalResearch.artistsStudied.join(", ")}. Vocal delivery: ${params.culturalResearch.vocalDelivery} Instrumentation: ${params.culturalResearch.instrumentationNotes}`
+    );
+  }
+  if (params.voiceDeliveryHint?.trim()) {
+    parts.push(`AI-Ear Vocal Reference Guidance: ${params.voiceDeliveryHint.trim()}`);
   }
 
   if (!params.instrumental && params.lyrics?.trim()) {
@@ -925,6 +952,7 @@ const MEMBER_ONLY_ROUTES: RegExp[] = [
   /^\/api\/tracks\/generate$/,
   /^\/api\/tracks\/generate-image$/,
   /^\/api\/tracks\/generate-reference$/,
+  /^\/api\/tracks\/generate-with-voice$/,
   /^\/api\/tracks\/[a-zA-Z0-9_-]+\/(edit|cover)$/,
   /^\/api\/billing\/(activate|cancel|redeem|checkout|confirm|paystack\/initialize|paystack\/verify)$/,
 ];
@@ -932,6 +960,7 @@ const MEMBER_ONLY_ROUTES: RegExp[] = [
 const SOFT_AI_ROUTES: RegExp[] = [
   /^\/api\/lyrics\/generate$/,
   /^\/api\/prompt\/enhance$/,
+  /^\/api\/research\/style$/,
   /^\/api\/studio\/(ai-mix|instruct)$/,
 ];
 
@@ -1202,6 +1231,8 @@ async function composeScoreWithGemini(params: {
   bpmHint?: number;
   weirdness?: number;
   vocalGender?: string;
+  culturalResearch?: CulturalResearchProfile;
+  melodyContour?: number[];
 }): Promise<{ score: MusicalScore; usedFallback: boolean }> {
   const combined = `${params.stylePrompt || ""} ${params.description || ""}`.trim();
   const fallbackStyle = inferSynthStyle(combined);
@@ -1252,7 +1283,7 @@ async function composeScoreWithGemini(params: {
             title: { type: "string" },
             style: {
               type: "string",
-              enum: ["gospel", "neosoul", "synthwave", "orchestral", "acoustic", "afro", "lofi", "pop"],
+              enum: ["nigerian-gospel", "gospel", "neosoul", "synthwave", "orchestral", "acoustic", "afro", "lofi", "pop"],
             },
             bpm: { type: "integer" },
             key: { type: "string" },
@@ -1307,21 +1338,37 @@ async function composeScoreWithGemini(params: {
         hatPattern: Array.isArray(parsed.hatPattern) && parsed.hatPattern.length === 16 ? parsed.hatPattern : fallback.hatPattern,
         bassRhythm: Array.isArray(parsed.bassRhythm) && parsed.bassRhythm.length === 16 ? parsed.bassRhythm : fallback.bassRhythm,
         lyrics: params.instrumental ? "" : params.lyrics?.trim() || parsed.lyrics || "",
+        ...(params.melodyContour ? { melodyContour: params.melodyContour } : {}),
       },
       usedFallback: false,
     };
   } catch {
     return {
-      score: buildSmartLocalScore({
-        title: params.title,
-        style: fallbackStyle,
-        bpmHint: detectedBpm,
-        lyrics: params.lyrics,
-        instrumental: params.instrumental,
-      }),
+      score: {
+        ...buildSmartLocalScore({
+          title: params.title,
+          style: fallbackStyle,
+          bpmHint: detectedBpm,
+          lyrics: params.lyrics,
+          instrumental: params.instrumental,
+        }),
+        ...(params.melodyContour ? { melodyContour: params.melodyContour } : {}),
+      },
       usedFallback: true,
     };
   }
+}
+
+async function synthesizeVocalSections(params: {
+  lyrics: string;
+  stylePrompt: string;
+  vocalGender: string;
+  voicePersona?: string;
+  culturalResearch?: CulturalResearchProfile;
+  voiceDeliveryHint?: string;
+}): Promise<VocalSectionClip[]> {
+  if (!apiKey || !currentContext().uid || !params.lyrics.trim()) return [];
+  return synthesizeVocalSectionsRemote({ audioAi, ...params });
 }
 
 // State API
@@ -2760,6 +2807,16 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
           ? generateCoverArt(prelimTitle, prelimStyle).catch(() => null)
           : Promise.resolve(null);
 
+      const signedIn = Boolean(apiKey && currentContext().uid);
+      const voicePersona =
+        typeof body.voicePersona === "string" ? body.voicePersona.trim() : "auto";
+      const research = await researchCulturalArtistStyle({
+        ai: signedIn ? ai : null,
+        hasKey: signedIn,
+        promptText: `${stylePrompt} ${description} ${body.title || ""}`.trim(),
+        vocalGender,
+      });
+
       const { score, usedFallback } = await composeScoreWithGemini({
         title: body.title,
         description,
@@ -2768,6 +2825,7 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
         instrumental,
         weirdness,
         vocalGender,
+        culturalResearch: research,
       });
 
       const formattedLyrics = (score.lyrics || "")
@@ -2780,20 +2838,36 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
       sendEvent("step", {
         id: "composing",
         label: "Composing score",
-        detail: `${score.key} · ${score.bpm} BPM · ${score.sections.length} sections${usedFallback ? " · Instant synth engine" : ""}`,
+        detail: `${score.key} · ${score.bpm} BPM · ${research.region}${usedFallback ? " · Instant synth engine" : ""}`,
         status: "done",
       });
       sendEvent("step", {
         id: "synthesizing",
         label: "Rendering audio",
-        detail: `Synthesizing multi-track stereo ${score.style} arrangement...`,
+        detail:
+          !instrumental && signedIn && formattedLyrics
+            ? `Synthesizing singing vocals (${research.artistsStudied[0] || research.region}) & stereo ${score.style} band...`
+            : `Synthesizing multi-track stereo ${score.style} arrangement...`,
         status: "active",
       });
+
+      const vocalClips =
+        !instrumental && signedIn && formattedLyrics
+          ? await synthesizeVocalSections({
+              lyrics: formattedLyrics,
+              stylePrompt: stylePrompt || description,
+              vocalGender,
+              voicePersona,
+              culturalResearch: research,
+            })
+          : [];
 
       const maxSec = parsedDuration.secondsTotal;
       const { buffer: audioBuffer, durationSec } = renderScoreToWav(score, {
         maxDurationSec: maxSec,
         instrumental,
+        vocalClips: vocalClips.length > 0 ? vocalClips : undefined,
+        choirMode: vocalGender === "choir" || research.vocalGender === "choir",
       });
 
       sendEvent("step", {
@@ -2886,6 +2960,13 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
       return;
     }
 
+    const research = await researchCulturalArtistStyle({
+      ai: currentContext().uid && apiKey ? ai : null,
+      hasKey: Boolean(apiKey && currentContext().uid),
+      promptText: `${stylePrompt} ${description} ${body.title || ""}`.trim(),
+      vocalGender,
+    });
+
     const composedPrompt = buildMusicPrompt({
       mode,
       description,
@@ -2899,6 +2980,7 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
       styleInfluence,
       structure,
       durationTarget,
+      culturalResearch: research,
     });
 
     sendEvent("step", {
@@ -4171,6 +4253,327 @@ app.post(
       state.billing.totalGenerated += 1;
       writeState(state);
 
+      res.status(201).json(toPublicTrack(track));
+    } catch (err) {
+      const formatted = formatApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  }
+);
+
+// Cultural & Artist Style Research (guests get instant built-in regional profile; signed-in users get AI enrichment)
+app.post("/api/research/style", async (req: Request, res: Response) => {
+  const promptText =
+    typeof req.body?.prompt === "string" ? req.body.prompt.trim().slice(0, 500) : "";
+  const vocalGender =
+    typeof req.body?.vocalGender === "string" ? req.body.vocalGender : "auto";
+  if (!promptText) {
+    res.status(400).json({ error: "Enter a country, artist, or style to research." });
+    return;
+  }
+  const signedIn = Boolean(apiKey && currentContext().uid);
+  const research = await researchCulturalArtistStyle({
+    ai: signedIn ? ai : null,
+    hasKey: signedIn,
+    promptText,
+    vocalGender,
+  });
+  res.json({ ...research, builtIn: !signedIn });
+});
+
+// Generate Song Using Dropped Voice for the AI Ear (default) OR Layered Recording (member-only)
+app.post(
+  "/api/tracks/generate-with-voice",
+  audioUpload.single("audio"),
+  keepContext,
+  async (req: Request, res: Response) => {
+    try {
+      const stateCheck = readState();
+      if (!stateCheck.settings.allowGenerations && !stateCheck.billing.isAdmin) {
+        res.status(503).json({ error: "New song generations are temporarily paused for maintenance." });
+        return;
+      }
+      if (!stateCheck.billing.isAdmin && stateCheck.billing.creditsRemaining <= 0) {
+        res.status(402).json({
+          error: `You've used today's ${stateCheck.settings.dailyFreeCredits} free generations. Credits refresh daily at midnight UTC.`,
+        });
+        return;
+      }
+      const file = req.file;
+      if (!file || !file.buffer || file.buffer.length < 44) {
+        res.status(400).json({ error: "Please record or upload a voice audio clip." });
+        return;
+      }
+
+      const voiceUsage: "ai-ear" | "blend-recording" =
+        req.body?.voiceUsage === "blend-recording" ? "blend-recording" : "ai-ear";
+      const title = typeof req.body?.title === "string" ? req.body.title.slice(0, 120) : "";
+      const description = typeof req.body?.description === "string" ? req.body.description.slice(0, 2000) : "";
+      const stylePrompt = typeof req.body?.stylePrompt === "string" ? req.body.stylePrompt.slice(0, 1200) : "";
+      const excludeStyles = typeof req.body?.excludeStyles === "string" ? req.body.excludeStyles.slice(0, 500) : "";
+      const lyrics = typeof req.body?.lyrics === "string" ? req.body.lyrics.slice(0, 6000) : "";
+      const vocalGenderInput: "auto" | "female" | "male" | "choir" = ["female", "male", "choir"].includes(
+        req.body?.vocalGender
+      )
+        ? req.body.vocalGender
+        : "auto";
+      const voicePersonaInput = typeof req.body?.voicePersona === "string" ? req.body.voicePersona.trim() : "auto";
+      const weirdness = readPercent(req.body?.weirdness, 40);
+      const styleInfluence = readPercent(req.body?.styleInfluence, 75);
+      const structure = readPercent(req.body?.structure, 60);
+      const durationTarget = typeof req.body?.durationTarget === "string" ? req.body.durationTarget : "auto";
+      const requestedModel =
+        req.body?.model === "lyria-4"
+          ? "lyria-4"
+          : req.body?.model === "lyria-3-clip-preview"
+          ? "lyria-3-clip-preview"
+          : "frost-synth";
+      const workspaceId = typeof req.body?.workspaceId === "string" ? req.body.workspaceId : "default";
+      const shouldGenerateCover = req.body?.generateCover === "true" || req.body?.generateCover === true;
+
+      const parsedDuration = parseTargetDuration(durationTarget);
+      if (!parsedDuration.isAuto && parsedDuration.secondsTotal > FREE_MAX_DURATION_SEC) {
+        const canExtend = await resolveExtendedDurationAccess(req, stateCheck);
+        if (!canExtend) {
+          res.status(403).json({
+            code: "DURATION_UPGRADE_REQUIRED",
+            error: "Songs longer than 4:00 (up to 10:00) are available for Pro Weekly Pass members and Admin only.",
+          });
+          return;
+        }
+      }
+
+      if (voiceUsage === "blend-recording" && file.buffer.subarray(0, 4).toString("ascii") !== "RIFF") {
+        res.status(400).json({ error: "Blending your raw voice requires a PCM WAV clip from the recorder." });
+        return;
+      }
+
+      const rawMime = (file.mimetype || "audio/wav").split(";")[0].trim().toLowerCase();
+      const inputMime =
+        normalizeAudioMime(rawMime, file.originalname) ||
+        (rawMime === "audio/webm" || rawMime === "audio/ogg" ? rawMime : "audio/wav");
+
+      const earAnalysis = apiKey
+        ? await analyzeVoiceForAiEar({
+            ai,
+            audioAi,
+            audioBuffer: file.buffer,
+            mimeType: inputMime,
+            styleHint: stylePrompt || description,
+            userLyrics: lyrics,
+          })
+        : null;
+
+      const effectiveStyleText =
+        stylePrompt.trim() ||
+        description.trim() ||
+        earAnalysis?.suggestedStylePrompt ||
+        "Modern soulful gospel studio production";
+
+      const research = await researchCulturalArtistStyle({
+        ai: apiKey ? ai : null,
+        hasKey: Boolean(apiKey),
+        promptText: `${effectiveStyleText} ${title}`.trim(),
+        vocalGender:
+          vocalGenderInput !== "auto" ? vocalGenderInput : earAnalysis?.vocalGender || "choir",
+      });
+
+      const resolvedVocalGender =
+        vocalGenderInput !== "auto"
+          ? vocalGenderInput
+          : earAnalysis?.vocalGender || research.vocalGender || "choir";
+
+      const resolvedVoicePersona =
+        voicePersonaInput !== "auto"
+          ? voicePersonaInput
+          : earAnalysis?.recommendedVoice || research.recommendedVoice;
+
+      const effectiveLyrics = lyrics.trim() || earAnalysis?.suggestedLyrics || "";
+      const effectiveTitle = deriveTitle(
+        title || earAnalysis?.suggestedTitle,
+        effectiveStyleText,
+        "Voice Inspired Song"
+      );
+
+      const coverPromise =
+        shouldGenerateCover && apiKey
+          ? generateCoverArt(effectiveTitle, `${research.region} ${effectiveStyleText}`).catch(() => null)
+          : Promise.resolve(null);
+
+      if (
+        voiceUsage === "ai-ear" &&
+        (requestedModel === "lyria-4" || requestedModel === "lyria-3-clip-preview") &&
+        apiKey
+      ) {
+        const composedPrompt = buildMusicPrompt({
+          mode: "custom",
+          description,
+          title: effectiveTitle,
+          stylePrompt: effectiveStyleText,
+          excludeStyles,
+          lyrics: effectiveLyrics,
+          instrumental: false,
+          vocalGender: resolvedVocalGender,
+          weirdness,
+          styleInfluence,
+          structure,
+          durationTarget,
+          culturalResearch: research,
+          voiceDeliveryHint: earAnalysis
+            ? `${earAnalysis.deliveryProfile} (Key: ${earAnalysis.detectedKey}, ~${earAnalysis.detectedBpm} BPM, motif inspired by "${earAnalysis.transcript.slice(0, 120)}")`
+            : undefined,
+        });
+
+        const interaction = await createMusic({
+          model: requestedModel,
+          input: composedPrompt,
+          stream: false,
+        });
+
+        const generatedAudio = interaction.output_audio;
+        if (generatedAudio?.data) {
+          const mimeType = generatedAudio.mime_type || "audio/mpeg";
+          const actualFormat: "mp3" | "wav" = mimeType.includes("wav") ? "wav" : "mp3";
+          const audioBuffer = Buffer.from(generatedAudio.data, "base64");
+          const id = `trk_${crypto.randomBytes(6).toString("hex")}`;
+          const audioFile = `${id}.${actualFormat}`;
+          ensureStorageDirs();
+          fs.writeFileSync(path.join(AUDIO_DIR, audioFile), audioBuffer);
+          const parallelCover = await coverPromise;
+          const coverUrl = parallelCover || pickDefaultCover(`${research.region} ${effectiveStyleText}`);
+          const state = readState();
+          const validWorkspace = state.workspaces.some((w) => w.id === workspaceId)
+            ? workspaceId
+            : "default";
+
+          const track: StoredTrack = {
+            id,
+            title: effectiveTitle,
+            prompt: composedPrompt,
+            stylePrompt: effectiveStyleText,
+            excludeStyles,
+            lyrics: effectiveLyrics || interaction.output_text?.trim() || "",
+            instrumental: false,
+            vocalGender: resolvedVocalGender,
+            model: requestedModel,
+            mimeType,
+            format: actualFormat,
+            audioFile,
+            audioUrl: `/api/tracks/${id}/audio`,
+            coverUrl,
+            durationSec: estimateDurationFromBuffer(audioBuffer, mimeType),
+            fileSizeBytes: audioBuffer.length,
+            downloads: 0,
+            interactionId: requestedModel === "lyria-4" && interaction.id ? interaction.id : null,
+            canEdit: requestedModel === "lyria-4" && Boolean(interaction.id),
+            parentTrackId: null,
+            editSummary: `AI-Ear Voice Inspired · ${research.artistsStudied[0] || research.region}`,
+            workspaceId: validWorkspace,
+            liked: false,
+            pinned: false,
+            createdAt: new Date().toISOString(),
+          };
+          state.tracks.unshift(track);
+          if (!state.billing.isAdmin) {
+            state.billing.creditsRemaining = Math.max(0, state.billing.creditsRemaining - 1);
+          }
+          state.billing.totalGenerated += 1;
+          writeState(state);
+          res.status(201).json(toPublicTrack(track));
+          return;
+        }
+      }
+
+      const { score } = await composeScoreWithGemini({
+        title: effectiveTitle,
+        description,
+        stylePrompt: effectiveStyleText,
+        lyrics: effectiveLyrics,
+        instrumental: false,
+        bpmHint: extractBpmHint(effectiveStyleText) || earAnalysis?.detectedBpm || research.suggestedBpm,
+        weirdness,
+        vocalGender: resolvedVocalGender,
+        culturalResearch: research,
+        melodyContour: earAnalysis?.melodyContour,
+      });
+
+      const formattedLyrics = (effectiveLyrics || score.lyrics || "")
+        .replace(/\\n/g, "\n")
+        .replace(/\s+\/\s+/g, "\n")
+        .replace(/\s*(\[[^\]]+\])\s*/g, "\n\n$1\n")
+        .replace(/^\s+/, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+
+      const vocalClips =
+        voiceUsage === "ai-ear" && formattedLyrics
+          ? await synthesizeVocalSections({
+              lyrics: formattedLyrics,
+              stylePrompt: effectiveStyleText,
+              vocalGender: resolvedVocalGender,
+              voicePersona: resolvedVoicePersona,
+              culturalResearch: research,
+              voiceDeliveryHint: earAnalysis?.deliveryProfile,
+            })
+          : [];
+
+      const { buffer: audioBuffer, durationSec } = renderScoreToWav(score, {
+        maxDurationSec: parsedDuration.secondsTotal,
+        instrumental: false,
+        vocalClips: voiceUsage === "ai-ear" ? vocalClips : undefined,
+        userVoiceWav: voiceUsage === "blend-recording" ? file.buffer : undefined,
+        choirMode: resolvedVocalGender === "choir" || research.vocalGender === "choir",
+      });
+
+      const id = `trk_${crypto.randomBytes(6).toString("hex")}`;
+      const audioFile = `${id}.wav`;
+      ensureStorageDirs();
+      fs.writeFileSync(path.join(AUDIO_DIR, audioFile), audioBuffer);
+
+      const finalTitle = deriveTitle(effectiveTitle || score.title, effectiveStyleText, "Voice Inspired Song");
+      const parallelCover = await coverPromise;
+      const coverUrl = parallelCover || pickDefaultCover(`${score.style} ${effectiveStyleText}`);
+      const state = readState();
+      const validWorkspace = state.workspaces.some((w) => w.id === workspaceId)
+        ? workspaceId
+        : "default";
+
+      const track: StoredTrack = {
+        id,
+        title: finalTitle,
+        prompt: effectiveStyleText,
+        stylePrompt: effectiveStyleText,
+        excludeStyles,
+        lyrics: formattedLyrics,
+        instrumental: false,
+        vocalGender: resolvedVocalGender,
+        model: "frost-synth",
+        mimeType: "audio/wav",
+        format: "wav",
+        audioFile,
+        audioUrl: `/api/tracks/${id}/audio`,
+        coverUrl,
+        durationSec,
+        fileSizeBytes: audioBuffer.length,
+        downloads: 0,
+        interactionId: null,
+        canEdit: false,
+        parentTrackId: null,
+        editSummary:
+          voiceUsage === "ai-ear"
+            ? `FrostSynth · AI-Ear (${resolvedVoicePersona}) · ${research.region} · ${score.bpm} BPM`
+            : `FrostSynth · Layered Recording · ${score.key} · ${score.bpm} BPM`,
+        workspaceId: validWorkspace,
+        liked: false,
+        pinned: false,
+        createdAt: new Date().toISOString(),
+      };
+      state.tracks.unshift(track);
+      if (!state.billing.isAdmin) {
+        state.billing.creditsRemaining = Math.max(0, state.billing.creditsRemaining - 1);
+      }
+      state.billing.totalGenerated += 1;
+      writeState(state);
       res.status(201).json(toPublicTrack(track));
     } catch (err) {
       const formatted = formatApiError(err);

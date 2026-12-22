@@ -86,6 +86,7 @@ Frost gives way beneath the rising sun
 Every waiting heart is made as one`,
   instrumental: false,
   vocalGender: "choir",
+  voicePersona: "auto",
   weirdness: 40,
   styleInfluence: 75,
   structure: 60,
@@ -581,6 +582,7 @@ export default function App() {
           lyrics: composer.lyrics,
           instrumental: composer.instrumental,
           vocalGender: composer.vocalGender,
+          voicePersona: composer.voicePersona,
           weirdness: composer.weirdness,
           styleInfluence: composer.styleInfluence,
           structure: composer.structure,
@@ -764,6 +766,61 @@ export default function App() {
       void refreshBilling();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Audio arrangement failed.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  // Generate song inspired by user's dropped voice ("for the AI ear") or layered recording
+  const handleGenerateWithVoice = async (
+    file: File,
+    voiceUsage: "ai-ear" | "blend-recording" = "ai-ear"
+  ) => {
+    setError(null);
+    setErrorCode(null);
+    setGenerationLabel(
+      voiceUsage === "ai-ear"
+        ? "AI listening to your voice & studying style..."
+        : "Layering your voice with studio band..."
+    );
+    setIsGenerating(true);
+    try {
+      const form = new FormData();
+      form.append("audio", file);
+      form.append("voiceUsage", voiceUsage);
+      form.append("title", composer.title);
+      form.append("description", composer.description);
+      form.append("stylePrompt", composer.stylePrompt);
+      form.append("excludeStyles", composer.excludeStyles);
+      form.append("lyrics", composer.lyrics);
+      form.append("vocalGender", composer.vocalGender);
+      form.append("voicePersona", composer.voicePersona);
+      form.append("weirdness", String(composer.weirdness));
+      form.append("styleInfluence", String(composer.styleInfluence));
+      form.append("structure", String(composer.structure));
+      form.append("durationTarget", composer.durationTarget);
+      form.append("model", composer.model);
+      form.append("workspaceId", composer.workspaceId);
+      form.append("generateCover", String(composer.generateCover));
+
+      const res = await fetch("/api/tracks/generate-with-voice", {
+        method: "POST",
+        body: form,
+      });
+      const data = await readJsonResponse<Track & { error?: string; code?: string }>(res);
+      if (!res.ok) {
+        if (data.code) setErrorCode(data.code);
+        else if (res.status === 429) setErrorCode("QUOTA_EXHAUSTED");
+        throw new Error(data.error || "Failed to generate song from your voice.");
+      }
+      const created = data as Track;
+      setTracks((prev) => [created, ...prev]);
+      setActiveTrackId(created.id);
+      setSelectedTrackId(created.id);
+      setIsPlaying(true);
+      void refreshBilling();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Voice-inspired generation failed.");
     } finally {
       setIsGenerating(false);
     }
@@ -1640,6 +1697,7 @@ export default function App() {
                   onGenerateTrack={handleGenerateTrack}
                   onGenerateFromImage={handleGenerateFromImage}
                   onGenerateFromReference={handleGenerateFromReference}
+                  onGenerateWithVoice={handleGenerateWithVoice}
                   pendingReferenceFile={pendingReference}
                   onPendingReferenceConsumed={() => setPendingReference(null)}
                   onResetComposer={() => {

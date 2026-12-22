@@ -1,4 +1,5 @@
 import type { GoogleGenAI } from "@google/genai";
+import { askAi } from "./ai.ts";
 import type { SynthInstrumentStyle } from "./synthEngine.ts";
 
 export interface CulturalResearchProfile {
@@ -195,8 +196,10 @@ export async function researchCulturalArtistStyle(params: {
   // Optional live Gemini cultural enrichment for custom countries/artists (fast, non-blocking fallback)
   if (params.ai && params.hasKey && combined.length >= 6) {
     try {
-      const interaction = await params.ai.interactions.create({
-        model: "gemini-3.5-flash-lite",
+      const interaction = await askAi(params.ai, {
+        job: "style-research",
+        thinking: "minimal",
+        timeoutMs: 8_000,
         input: `Music A&R & Producer study for prompt: "${combined.slice(0, 320)}"
 Identify the country/regional style and key real reference artists to study before composing & singing this track (for example GUC, Nathaniel Bassey, Mercy Chinwo for Nigerian; Maverick City, Tasha Cobbs, Kirk Franklin for American; or whatever country/artist the user named).
 Return concise production guidance as JSON:
@@ -224,7 +227,6 @@ Return concise production guidance as JSON:
             required: ["region", "artistsStudied", "vocalDelivery", "instrumentationNotes"],
           },
         },
-        store: false,
       });
 
       const raw = interaction.output_text?.trim() || "";
@@ -307,8 +309,10 @@ export async function analyzeVoiceForAiEar(params: {
     .filter(Boolean)
     .join("\n");
 
-  const earRes = await params.ai.interactions.create({
-    model: "gemini-3.5-flash-lite",
+  const earRes = await askAi(params.ai, {
+    job: "ai-ear",
+    thinking: "minimal",
+    timeoutMs: 15_000,
     input: [
       { type: "audio", data: audioB64, mime_type: params.mimeType },
       { type: "text", text: earPrompt },
@@ -346,7 +350,6 @@ export async function analyzeVoiceForAiEar(params: {
         ],
       },
     },
-    store: false,
   });
 
   const raw = earRes.output_text?.trim() || "{}";
@@ -407,4 +410,132 @@ export async function analyzeVoiceForAiEar(params: {
         ? parsed.melodyContour.map((n) => Math.max(0, Math.min(14, Number(n) || 0)))
         : [0, 2, 4, 7, 5, 4, 2, 0],
   };
+}
+
+const VALID_TTS_VOICES = new Set([
+  "Aoede",
+  "Kore",
+  "Leda",
+  "Zephyr",
+  "Fenrir",
+  "Puck",
+  "Charon",
+  "Orus",
+]);
+
+function pickBestTtsVoice(vocalGender: string, voicePersona?: string): string {
+  if (voicePersona && VALID_TTS_VOICES.has(voicePersona)) return voicePersona;
+  if (vocalGender === "male") return "Orus";
+  if (vocalGender === "female") return "Aoede";
+  if (vocalGender === "choir") return "Kore";
+  return "Aoede";
+}
+
+function parseLyricSectionsForVocals(lyrics: string): Array<{ tag: string; styleCue: string; text: string }> {
+  const clean = (lyrics || "").replace(/\r\n/g, "\n").trim();
+  if (!clean) return [];
+  const blocks: Array<{ tag: string; styleCue: string; lines: string[] }> = [];
+  let current: { tag: string; styleCue: string; lines: string[] } = {
+    tag: "Verse 1",
+    styleCue: "melodic expressive lead vocal",
+    lines: [],
+  };
+  for (const rawLine of clean.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const tagMatch = line.match(/^\[([^\]]+)\]$/);
+    if (tagMatch) {
+      if (current.lines.length > 0) blocks.push(current);
+      const parts = tagMatch[1].split("|").map((p) => p.trim());
+      current = { tag: parts[0] || "Verse", styleCue: parts.slice(1).join(", ") || "", lines: [] };
+      continue;
+    }
+    const stripped = line.replace(/^\(([^)]+)\)$/, "$1").trim();
+    if (stripped) current.lines.push(stripped);
+  }
+  if (current.lines.length > 0) blocks.push(current);
+
+  const out: Array<{ tag: string; styleCue: string; text: string }> = [];
+  const seenKey = new Set<string>();
+  for (const b of blocks) {
+    if (/^(intro|instrumental|outro|end)/i.test(b.tag) && b.lines.join(" ").length < 18) continue;
+    const text = b.lines.join(". ");
+    const normKey = `${b.tag.toLowerCase().replace(/\s*\d+$/, "")}:${text.slice(0, 40)}`;
+    if (seenKey.has(normKey)) continue;
+    seenKey.add(normKey);
+    out.push({ tag: b.tag, styleCue: b.styleCue, text });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+export async function synthesizeVocalSections(params: {
+  audioAi: GoogleGenAI;
+  lyrics: string;
+  stylePrompt: string;
+  vocalGender: string;
+  voicePersona?: string;
+  culturalResearch?: CulturalResearchProfile;
+  voiceDeliveryHint?: string;
+}): Promise<Array<{ sectionIndex: number; sectionTag: string; wavBuffer: Buffer; choirDouble: boolean }>> {
+  if (!params.lyrics.trim()) return [];
+  const parsed = parseLyricSectionsForVocals(params.lyrics);
+  if (parsed.length === 0) return [];
+
+  const preferredPersona =
+    params.voicePersona && params.voicePersona !== "auto"
+      ? params.voicePersona
+      : params.culturalResearch?.recommendedVoice || "auto";
+  const voice = pickBestTtsVoice(params.vocalGender, preferredPersona);
+  const baseVibe = params.stylePrompt ? params.stylePrompt.slice(0, 140) : "modern gospel soul";
+  const researchCue = params.culturalResearch
+    ? params.culturalResearch.vocalDelivery.slice(0, 160)
+    : "";
+  const earCue = params.voiceDeliveryHint ? params.voiceDeliveryHint.slice(0, 120) : "";
+
+  const results = await Promise.all(
+    parsed.map(async (sec, idx) => {
+      try {
+        const direction = [
+          `Expressive studio singing performance in a ${baseVibe} style with sustained melodic vowels and vibrato`,
+          sec.styleCue ? `(${sec.styleCue})` : "",
+          researchCue,
+          earCue,
+        ]
+          .filter(Boolean)
+          .join(" — ");
+
+        const interaction = await params.audioAi.interactions.create({
+          model: "gemini-3.8-flash-tts",
+          input: [
+            {
+              type: "text",
+              text: sec.text,
+              annotations: [{ type: "speech_metadata", style: direction }],
+            },
+          ],
+          response_format: { type: "audio" },
+          generation_config: {
+            speech_config: [{ language: "en-US", voice }],
+          },
+          store: false,
+        });
+
+        const data = interaction.output_audio?.data;
+        if (!data) return null;
+        return {
+          sectionIndex: idx,
+          sectionTag: sec.tag,
+          wavBuffer: Buffer.from(data, "base64"),
+          choirDouble:
+            params.vocalGender === "choir" ||
+            /chorus|bridge|choir|harmon/i.test(`${sec.tag} ${sec.styleCue}`),
+        };
+      } catch (err) {
+        console.warn("Vocal synthesis step failed:", err instanceof Error ? err.message : err);
+        return null;
+      }
+    })
+  );
+  return results.filter((r): r is NonNullable<typeof r> => r !== null);
 }
