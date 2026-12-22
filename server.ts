@@ -899,6 +899,20 @@ app.use(
   })
 );
 
+// Tells Hugging Face who we are when a person presses "Connect Hugging Face" (src/lib/hfSignIn.ts). No secret is involved.
+app.get("/.well-known/oauth-cimd", (req: Request, res: Response) => {
+  const host = String(req.headers.host || "");
+  const site = `${/^(localhost|127\.0\.0\.1)(:|$)/.test(host) ? "http" : "https"}://${host}`;
+  res.json({
+    client_id: `${site}/.well-known/oauth-cimd`,
+    client_name: "FrostGospel",
+    redirect_uris: [`${site}/oauth/callback/huggingface`],
+    token_endpoint_auth_method: "none",
+    logo_uri: `${site}/icons/icon-512.png`,
+    client_uri: site,
+  });
+});
+
 const audioUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 28 * 1024 * 1024 },

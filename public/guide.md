@@ -23,11 +23,22 @@ FrostGospel is a gospel music studio that runs in a web browser on a phone or co
 2. The main places are **Create**, **Studio**, **Explore**, **Library** and **Community**. On a phone they are at the bottom of the screen. **Workspaces** (folders for songs) is in the menu on a computer.
 3. In Chrome you may see **Install app**. It puts FrostGospel on the phone like a normal app.
 
+## More free songs a day
+
+Free singer runs on Hugging Face, which gives every visitor a small free amount each day. To get more:
+
+1. On the Create page, press **Connect a free Hugging Face account**.
+2. Sign in on Hugging Face's own page, or make an account there. It is free and needs no card.
+3. Press the button there that allows FrostGospel. It only lets FrostGospel see your public profile.
+4. You come back to FrostGospel with your words still in the boxes. Press **Create Custom Song**.
+
+If it stops after some hours, press the button again. **Disconnect** removes it from this browser.
+
 ## The engines
 
 | Engine on the Create page | What it makes | Limits |
 |---|---|---|
-| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Made by ACE-Step, an open music engine, on Hugging Face. | Up to 4:00. About two songs a day for each internet connection, because Hugging Face gives every visitor a small free amount. People who share one network share that amount. |
+| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Made by ACE-Step, an open music engine, on Hugging Face. | Up to 4:00. About one song a day without a Hugging Face account, shared by people on the same network. Connect a free account for more. |
 | **Instant** (free music) | Music made on our server, saved as WAV. If you are signed in, a simple computer voice may also sing. That voice has a small daily amount shared by everybody. | Up to 4:00. Uses 1 credit. |
 | **Lyria 4** (best + vocals) | A full song with real-sounding singing, made by Google. Needs sign-in. | Up to 4:00. Works only when the site owner has paid Google billing switched on. |
 | **Quick idea** (30-second clip) | A short clip by Google. Needs sign-in. | 30 seconds, MP3. Same billing rule. |
@@ -212,7 +223,7 @@ Only bring in songs you have the right to use.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| "Today's free sung songs ... are finished" | Hugging Face's free amount for this internet connection is used up | Press **Make instant music now**, wait for the time shown, or try on another network |
+| "Today's free singing time is finished" | Hugging Face's free amount for you is used up | Press **Connect Hugging Face for more songs (free)**, wait for the time shown, or press **Make instant music now** |
 | "The free singer is not answering" | The free engine is busy or closed for a while | Try again in a few minutes, or press **Make instant music now** |
 | "Lyria ... is not switched on yet" | Google does not give Lyria for free and the owner has not switched billing on | Press **Sing it with Free singer now** |
 | "All of today's Lyria songs have been used" | The site's daily limit is reached | Use **Free singer**, or come back tomorrow |

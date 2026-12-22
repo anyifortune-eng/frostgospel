@@ -28,6 +28,7 @@ import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { HelperChat, HelperIcon } from "./components/HelperChat";
 import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
+import { connectHf, disconnectHf, finishHf, hfToken } from "./lib/hfSignIn";
 import type { HelperAction } from "../server/assistant";
 import { BillingModal } from "./components/BillingModal";
 import { LaunchReminder } from "./components/LaunchReminder";
@@ -184,6 +185,7 @@ export default function App() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [lyriaOff, setLyriaOff] = useState(false);
   const [showHelper, setShowHelper] = useState(false);
+  const [hfOn, setHfOn] = useState(() => hfToken() !== null);
 
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
@@ -212,6 +214,22 @@ export default function App() {
     workspaces.forEach((w) => map.set(w.id, w.name));
     return map;
   }, [workspaces]);
+
+  // Back from Hugging Face: put the typed words back and say what happened.
+  useEffect(() => {
+    void finishHf().then((back) => {
+      if (!back) return;
+      if (back.draft && typeof back.draft === "object") setComposer((prev) => ({ ...prev, ...(back.draft as Partial<ComposerState>) }));
+      setHfOn(hfToken() !== null);
+      setNav("create");
+      if (back.ok) {
+        setErrorCode(null);
+        showToast("Hugging Face is connected. Press Create to sing your song.");
+      } else showToast("Hugging Face was not connected. Your words are still here.", "err");
+    });
+    // Runs once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Load this person's studio. Runs again when they sign in or out, because each
   // account (and each guest device) has its own tracks, credits and plan.
@@ -575,8 +593,7 @@ export default function App() {
         step("words", "Writing the words", "Ready", "done");
       }
       step("singing", "Singing and playing", "The free engine is making your song, often under a minute", "active");
-      const { FreeLimitError, makeFreeCover, makeFreeSong } = await import("./lib/freeSinger");
-      const coverArt = c.generateCover ? makeFreeCover({ title, style: stylePrompt, lyrics: c.instrumental ? "" : lyrics }).catch(() => null) : null;
+      const { FreeLimitError, makeFreeSong } = await import("./lib/freeSinger");
       const target = parseDurationTarget(c.durationTarget);
       let song;
       try {
@@ -590,11 +607,9 @@ export default function App() {
         throw err;
       }
       step("singing", "Singing and playing", "Ready", "done");
-      step("saving", "Finishing", coverArt ? "Drawing the cover and saving" : "Saving to your Library", "active");
+      step("saving", "Finishing", "Saving to your Library", "active");
       const form = new FormData();
       form.append("audio", song.mp3, "song.mp3");
-      const cover = await coverArt;
-      if (cover) form.append("cover", cover, "cover.jpg");
       for (const [k, v] of Object.entries({
         title,
         durationSec: String(song.durationSec),
@@ -615,6 +630,8 @@ export default function App() {
       setActiveTrackId(created.id);
       setSelectedTrackId(created.id);
       setIsPlaying(true);
+      // The cover comes after the song: both use the same free time, and the song matters more.
+      if (c.generateCover) void handleRegenerateCover(created, true);
     } catch (err) {
       setGenerationSteps((prev) => prev.map((s) => (s.status === "active" ? { ...s, status: "error" } : s)));
       setError(err instanceof Error ? err.message : "The song could not be made.");
@@ -954,7 +971,7 @@ export default function App() {
     }
   };
 
-  const handleRegenerateCover = async (track: Track) => {
+  const handleRegenerateCover = async (track: Track, quiet = false) => {
     try {
       const { makeFreeCover } = await import("./lib/freeSinger");
       const cover = await makeFreeCover({ title: track.title, style: track.stylePrompt, lyrics: track.lyrics });
@@ -966,7 +983,8 @@ export default function App() {
       setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       showToast(`New cover ready for "${track.title}".`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not make a new cover.", "err");
+      // A new song already has a ready-made cover, so a failed first drawing is not worth an alarm.
+      if (!quiet) showToast(err instanceof Error ? err.message : "Could not make a new cover.", "err");
     }
   };
 
@@ -1847,6 +1865,16 @@ export default function App() {
                   error={error}
                   errorCode={errorCode}
                   lyriaOff={lyriaOff}
+                  hfOn={hfOn}
+                  onConnectHf={() => {
+                    // The studio opens straight away on return, not the front page.
+                    window.sessionStorage.setItem("fg_entered", "1");
+                    void connectHf(composer);
+                  }}
+                  onDisconnectHf={() => {
+                    disconnectHf();
+                    setHfOn(false);
+                  }}
                   onDismissError={() => {
                     setError(null);
                     setErrorCode(null);

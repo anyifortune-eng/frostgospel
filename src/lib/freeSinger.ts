@@ -1,13 +1,16 @@
 // Free singing and free cover pictures, with no key and no card.
 // The person's own browser asks public ACE-Step (song) and Z-Image / FLUX (picture) pages on Hugging Face.
 // Hugging Face gives every visitor a small free amount a day, so nobody uses up another person's share.
+// Without an account that is about ONE song and a cover a day: always start the cover AFTER the song, or the
+// song is refused. "Connect Hugging Face" (hfSignIn.ts) gives a person more.
 // These pages belong to other people and can change or close: keep more than one in each list.
 import type { Client as GradioClient } from "@gradio/client";
+import { hfToken } from "./hfSignIn.ts";
 
 export class FreeLimitError extends Error {
   constructor(readonly wait: string) {
     super(
-      `Today's free sung songs for this internet connection are finished.${wait ? ` More in about ${wait}.` : ""} You can still make instant music now (1 credit).`
+      `Today's free singing time is finished.${wait ? ` More in about ${wait}.` : ""} You can still make instant music now (1 credit).`
     );
   }
 }
@@ -30,7 +33,7 @@ async function ask(page: string, endpoint: string, input: Record<string, unknown
   let app: GradioClient | null = null;
   let timer = 0;
   const work = (async () => {
-    app = await Client.connect(page, { events: ["data", "status"] });
+    app = await Client.connect(page, { events: ["data", "status"], token: (hfToken() ?? undefined) as `hf_${string}` | undefined });
     for await (const m of app.submit(endpoint, input)) {
       if (m.type === "data") return (m.data as unknown[])[0];
       if (m.type === "status") {
@@ -189,7 +192,7 @@ export async function makeFreeCover(song: { title: string; style: string; lyrics
     }
   }
   throw limitWait(last instanceof Error ? last.message : "") !== null
-    ? new Error("Today's free pictures for this internet connection are finished. Please try again later.")
+    ? new Error("Today's free pictures are finished. Please try again later.")
     : new Error("The free picture engine is not answering right now. Please try again in a few minutes.");
 }
 

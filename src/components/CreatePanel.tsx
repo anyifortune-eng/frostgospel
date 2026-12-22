@@ -99,6 +99,10 @@ interface CreatePanelProps {
   errorCode: string | null;
   /** Google has not switched Lyria on for this site (no billing), so only the Free engine can make songs. */
   lyriaOff?: boolean;
+  /** The person's own free Hugging Face account is connected (more Free singer songs a day). */
+  hfOn?: boolean;
+  onConnectHf?: () => void;
+  onDisconnectHf?: () => void;
   signedIn: boolean;
   onDismissError: () => void;
   onSwitchToFreeAndGenerate: () => void;
@@ -127,6 +131,9 @@ export function CreatePanel({
   error,
   errorCode,
   lyriaOff = false,
+  hfOn = false,
+  onConnectHf,
+  onDisconnectHf,
   signedIn,
   onDismissError,
   onSwitchToFreeAndGenerate,
@@ -572,7 +579,7 @@ export function CreatePanel({
               <button
                 type="button"
                 onClick={() => selectEngine("ace-step")}
-                title="Free, with a real-sounding singer. About two songs a day for each internet connection."
+                title="Free, with a real-sounding singer"
                 className={`py-1.5 px-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   composer.model === "ace-step" ? "bg-[#152436] text-[#7DD3FC]" : "text-slate-400 hover:text-slate-200"
                 }`}
@@ -648,7 +655,23 @@ export function CreatePanel({
         )}
         {composer.model === "ace-step" && (composer.mode === "simple" || composer.mode === "custom") && !error && (
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Free singer uses no credits. You can make about two songs a day on each internet connection. Your words go to ACE-Step, a free music engine on Hugging Face.
+            Free singer uses no credits. Your words go to ACE-Step, a free music engine on Hugging Face.{" "}
+            {hfOn ? (
+              <>
+                Your Hugging Face account is connected.{" "}
+                <button type="button" onClick={onDisconnectHf} className="text-[#7DD3FC] underline underline-offset-2">
+                  Disconnect
+                </button>
+              </>
+            ) : (
+              <>
+                You get about one song a day.{" "}
+                <button type="button" onClick={onConnectHf} className="text-[#7DD3FC] underline underline-offset-2">
+                  Connect a free Hugging Face account
+                </button>{" "}
+                for more.
+              </>
+            )}
           </p>
         )}
         {lyriaOff &&
@@ -676,6 +699,15 @@ export function CreatePanel({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
+            {errorCode === "SINGER_LIMIT" && !hfOn && (
+              <button
+                type="button"
+                onClick={onConnectHf}
+                className="w-full py-1.5 px-3 rounded-md bg-white hover:bg-slate-200 text-[#0A0D12] font-semibold text-xs transition-colors"
+              >
+                Connect Hugging Face for more songs (free)
+              </button>
+            )}
             {(errorCode === "QUOTA_EXHAUSTED" || errorCode === "SINGER_LIMIT" || errorCode === "SINGER_BUSY") && (
               <button
                 type="button"
