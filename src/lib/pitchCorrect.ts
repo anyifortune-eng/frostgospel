@@ -165,8 +165,15 @@ export function nearestScaleNote(midi: number, root: NoteName, scale: TuneScale)
   return best;
 }
 
-/** How many semitones to move the voice at each frame. */
-export function correctionCurve(track: PitchTrack, opts: TuneOptions): Float32Array {
+/**
+ * How many semitones to move the voice at each frame.
+ * `part` turns the sung note into the note of a harmony part. Without it the voice stays on its own melody.
+ */
+export function correctionCurve(
+  track: PitchTrack,
+  opts: TuneOptions,
+  part: (note: number) => number = (note) => note
+): Float32Array {
   const out = new Float32Array(track.hz.length);
   const amount = Math.max(0, Math.min(100, opts.strength)) / 100;
   const glide = opts.style === "robot" ? 0 : Math.exp(-(track.hop / track.sampleRate) / 0.06);
@@ -182,9 +189,9 @@ export function correctionCurve(track: PitchTrack, opts: TuneOptions): Float32Ar
     const starting = Number.isNaN(note);
     // Stay on the current note until the voice is clearly closer to another, so it does not flutter.
     if (starting || Math.abs(candidate - midi) + 0.15 < Math.abs(note - midi)) note = candidate;
-    const wanted = note - midi;
+    const wanted = (note - midi) * amount + part(note) - note;
     smooth = starting ? wanted : wanted + (smooth - wanted) * glide;
-    out[f] = smooth * amount;
+    out[f] = smooth;
   }
   return out;
 }
@@ -249,7 +256,9 @@ export function shiftPitch(channels: Float32Array[], track: PitchTrack, semitone
     }
   }
   for (let i = 0; i < length; i++) {
-    const g = 1 / Math.max(0.35, weight[i]);
+    // Only turn down where pieces pile up (higher notes). Filling the gaps of lower notes would
+    // rebuild the original wave and put the voice back up an octave.
+    const g = 1 / Math.max(1, weight[i]);
     for (const o of outs) o[i] *= g;
   }
   return outs;
@@ -292,9 +301,9 @@ export interface TuneResult {
   averageOffCents: number;
 }
 
-const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
+export const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
 
-function mixToMono(input: AudioBuffer): Float32Array {
+export function mixToMono(input: AudioBuffer): Float32Array {
   const mono = new Float32Array(input.length);
   for (let c = 0; c < input.numberOfChannels; c++) {
     const d = input.getChannelData(c);

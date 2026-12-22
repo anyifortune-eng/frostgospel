@@ -18,16 +18,27 @@ interface TunePanelProps {
   onToast: (text: string, type?: "ok" | "err") => void;
 }
 
-const FIELD = "bg-[#0A0D12] border border-white/10 rounded px-2 py-1.5 text-xs text-white";
+export const FIELD = "bg-[#0A0D12] border border-white/10 rounded px-2 py-1.5 text-xs text-white";
 
-/** Settings for "Tune voice" (AutoPitch-style pitch correction). */
-export function TunePanel({ buffer, defaultRoot, busy, onApply, onClose, onToast }: TunePanelProps) {
-  const [root, setRoot] = useState<NoteName>(defaultRoot);
-  const [scale, setScale] = useState<TuneScale>("major");
-  const [strength, setStrength] = useState(80);
-  const [style, setStyle] = useState<TuneOptions["style"]>("natural");
+/** Song key, scale and "Find my key". Shared by Tune voice and Harmony. */
+export function KeyPicker<S extends TuneScale>({
+  buffer,
+  root,
+  scale,
+  scales,
+  busy,
+  onChange,
+  onToast,
+}: {
+  buffer: AudioBuffer;
+  root: NoteName;
+  scale: S;
+  scales: readonly S[];
+  busy: boolean;
+  onChange: (root: NoteName, scale: S | "major" | "minor") => void;
+  onToast: TunePanelProps["onToast"];
+}) {
   const [finding, setFinding] = useState(false);
-
   const findKey = async () => {
     setFinding(true);
     try {
@@ -36,8 +47,7 @@ export function TunePanel({ buffer, defaultRoot, busy, onApply, onClose, onToast
         onToast("Not enough clear singing in this clip to find the key.", "err");
         return;
       }
-      setRoot(key.root);
-      setScale(key.scale);
+      onChange(key.root, key.scale);
       onToast(`Best guess: ${key.root} ${key.scale}. Change it if you know the key.`);
     } catch {
       onToast("Could not find the key of this clip.", "err");
@@ -45,16 +55,11 @@ export function TunePanel({ buffer, defaultRoot, busy, onApply, onClose, onToast
       setFinding(false);
     }
   };
-
   return (
-    <div
-      role="region"
-      aria-label="Tune voice"
-      className="shrink-0 px-3 lg:px-4 py-3 bg-[#0C1016] border-b border-white/[0.06] flex flex-wrap items-end gap-x-4 gap-y-3 text-xs text-slate-400"
-    >
+    <>
       <label className="flex flex-col gap-1">
         <span>Song key</span>
-        <select value={root} onChange={(e) => setRoot(e.target.value as NoteName)} className={FIELD}>
+        <select value={root} onChange={(e) => onChange(e.target.value as NoteName, scale)} className={FIELD}>
           {NOTE_NAMES.map((n) => (
             <option key={n} value={n}>
               {n}
@@ -64,8 +69,8 @@ export function TunePanel({ buffer, defaultRoot, busy, onApply, onClose, onToast
       </label>
       <label className="flex flex-col gap-1">
         <span>Scale</span>
-        <select value={scale} onChange={(e) => setScale(e.target.value as TuneScale)} className={FIELD}>
-          {(Object.keys(TUNE_SCALES) as TuneScale[]).map((s) => (
+        <select value={scale} onChange={(e) => onChange(root, e.target.value as S)} className={FIELD}>
+          {scales.map((s) => (
             <option key={s} value={s}>
               {TUNE_SCALES[s].label}
             </option>
@@ -81,6 +86,34 @@ export function TunePanel({ buffer, defaultRoot, busy, onApply, onClose, onToast
         {finding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5 text-[#7DD3FC]" />}
         Find my key
       </button>
+    </>
+  );
+}
+
+/** Settings for "Tune voice" (AutoPitch-style pitch correction). */
+export function TunePanel({ buffer, defaultRoot, busy, onApply, onClose, onToast }: TunePanelProps) {
+  const [root, setRoot] = useState<NoteName>(defaultRoot);
+  const [scale, setScale] = useState<TuneScale>("major");
+  const [strength, setStrength] = useState(80);
+  const [style, setStyle] = useState<TuneOptions["style"]>("natural");
+  return (
+    <div
+      role="region"
+      aria-label="Tune voice"
+      className="shrink-0 px-3 lg:px-4 py-3 bg-[#0C1016] border-b border-white/[0.06] flex flex-wrap items-end gap-x-4 gap-y-3 text-xs text-slate-400"
+    >
+      <KeyPicker
+        buffer={buffer}
+        root={root}
+        scale={scale}
+        scales={["major", "minor", "chromatic"]}
+        busy={busy}
+        onChange={(r, sc) => {
+          setRoot(r);
+          setScale(sc);
+        }}
+        onToast={onToast}
+      />
       <label className="flex flex-col gap-1">
         <span>Style</span>
         <select value={style} onChange={(e) => setStyle(e.target.value as TuneOptions["style"])} className={FIELD}>
@@ -105,7 +138,7 @@ export function TunePanel({ buffer, defaultRoot, busy, onApply, onClose, onToast
       <button
         type="button"
         onClick={() => onApply({ root, scale, strength, style })}
-        disabled={busy || finding || strength === 0}
+        disabled={busy || strength === 0}
         className="px-3 py-1.5 rounded bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] font-semibold disabled:opacity-50"
       >
         Tune this clip

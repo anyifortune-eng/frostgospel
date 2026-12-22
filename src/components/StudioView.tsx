@@ -26,6 +26,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Users,
   Upload,
   Volume2,
   Wand2,
@@ -38,6 +39,8 @@ import type { SynthPresetId } from "../lib/keyboardSynth";
 import { cleanVoiceBuffer } from "../lib/voiceCleaner";
 import { tuneVoiceBuffer, type TuneOptions } from "../lib/pitchCorrect";
 import { TunePanel } from "./TunePanel";
+import { HarmonyPanel } from "./HarmonyPanel";
+import { makeHarmonies, type HarmonyOptions } from "../lib/harmony";
 import { StudioSettingsPanel, type SettingsTab } from "./StudioSettings";
 import { setConcertPitch } from "../lib/concertPitch";
 import { dropLeadIn, estimateLatencySec, micErrorText, openMic, startTake, type Take } from "../lib/studioRecorder";
@@ -234,6 +237,7 @@ export function StudioView({
   const [bpm, setBpm] = useState(84);
   const [musicalKey, setMusicalKey] = useState<MusicalKey>("C");
   const [tuneOpen, setTuneOpen] = useState(false);
+  const [harmonyOpen, setHarmonyOpen] = useState(false);
   const [settings, setSettings] = useState<StudioSettings>(() => {
     const saved = loadStudioSettings();
     setConcertPitch(saved.a4);
@@ -1235,6 +1239,55 @@ export function StudioView({
         );
       } catch {
         onToast("Could not tune this clip.", "err");
+      } finally {
+        setBusyLabel(null);
+      }
+    },
+    [selectedTrack, pushUndo, onToast]
+  );
+
+  /** Harmony: adds extra singers made from the selected voice, one track per part, lined up with it. */
+  const handleAddHarmony = useCallback(
+    async (opts: HarmonyOptions) => {
+      const lead = selectedTrack;
+      if (!lead?.buffer) return;
+      setBusyLabel("Adding harmony...");
+      try {
+        const { parts } = await makeHarmonies(lead.buffer, opts);
+        if (parts.length === 0) {
+          onToast("No clear single voice found in this clip, so no harmony was added.", "err");
+          return;
+        }
+        const stamp = Date.now();
+        const added: StudioTrack[] = parts.map(({ part, buffer }, i) => ({
+          ...lead,
+          id: `st_harm_${stamp}_${i}`,
+          name: `${part.name} (${lead.name.slice(0, 16)})`,
+          source: "upload",
+          color: part.color,
+          gain: lead.gain * part.level,
+          pan: part.pan,
+          muted: false,
+          solo: false,
+          armed: false,
+          peaks: extractPeaks(buffer, 160),
+          buffer,
+          fx: { ...lead.fx },
+          loopKind: undefined,
+          sourceAudioUrl: undefined,
+          keysNotes: undefined,
+          keysInstrument: undefined,
+        }));
+        pushUndo();
+        // Right under the lead voice, so the singers stay together.
+        setTracks((prev) => {
+          const at = prev.findIndex((t) => t.id === lead.id);
+          return at < 0 ? [...prev, ...added] : [...prev.slice(0, at + 1), ...added, ...prev.slice(at + 1)];
+        });
+        setHarmonyOpen(false);
+        onToast(`Added ${added.length} harmony ${added.length === 1 ? "track" : "tracks"} in ${opts.root} ${opts.scale}. Undo removes them.`);
+      } catch {
+        onToast("Could not make harmonies for this clip.", "err");
       } finally {
         setBusyLabel(null);
       }
@@ -2439,7 +2492,10 @@ export function StudioView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTuneOpen((v) => !v)}
+                  onClick={() => {
+                    setHarmonyOpen(false);
+                    setTuneOpen((v) => !v);
+                  }}
                   disabled={Boolean(busyLabel) || !selectedTrack.buffer}
                   aria-expanded={tuneOpen}
                   title="Tune voice: pull off-key singing onto the right notes"
@@ -2451,6 +2507,24 @@ export function StudioView({
                 >
                   <Mic className="w-3 h-3 text-[#7DD3FC]" />
                   Tune voice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTuneOpen(false);
+                    setHarmonyOpen((v) => !v);
+                  }}
+                  disabled={Boolean(busyLabel) || !selectedTrack.buffer}
+                  aria-expanded={harmonyOpen}
+                  title="Harmony: turn one voice into a duet, trio or small choir"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] whitespace-nowrap disabled:opacity-50 ${
+                    selectedTrack?.source === "mic" || selectedTrack?.source === "upload"
+                      ? "bg-[#7DD3FC]/15 hover:bg-[#7DD3FC]/25 text-[#BAE6FD]"
+                      : "bg-white/[0.06] hover:bg-white/[0.12] text-slate-200"
+                  }`}
+                >
+                  <Users className="w-3 h-3 text-[#7DD3FC]" />
+                  Harmony
                 </button>
                 {selectedTrack?.keysNotes && selectedTrack.keysNotes.length > 0 && (
                   <button
@@ -2560,6 +2634,18 @@ export function StudioView({
               busy={Boolean(busyLabel)}
               onApply={(opts) => void handleTuneVoiceSelected(opts)}
               onClose={() => setTuneOpen(false)}
+              onToast={onToast}
+            />
+          )}
+
+          {harmonyOpen && selectedTrack?.buffer && (
+            <HarmonyPanel
+              key={selectedTrack.id}
+              buffer={selectedTrack.buffer}
+              defaultRoot={musicalKey}
+              busy={Boolean(busyLabel)}
+              onApply={(opts) => void handleAddHarmony(opts)}
+              onClose={() => setHarmonyOpen(false)}
               onToast={onToast}
             />
           )}

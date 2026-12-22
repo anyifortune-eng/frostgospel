@@ -791,6 +791,11 @@ export async function renderMixdownToWav(
   }
 
   const rendered = await offline.startRendering();
+  // Many tracks together can go over the limit. Lower the whole mix a little instead of cutting the tops off.
+  const sides = [rendered.getChannelData(0), rendered.getChannelData(1)];
+  let peak = 0;
+  for (const d of sides) for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  if (peak > 0.98) for (const d of sides) for (let i = 0; i < d.length; i++) d[i] *= 0.98 / peak;
   return audioBufferToWavBlob(rendered);
 }
 
