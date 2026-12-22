@@ -29,6 +29,7 @@ import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { HelperChat, HelperIcon } from "./components/HelperChat";
 import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
+import { ADD_TO_CLAUDE_URL } from "./lib/claudeLink";
 import { connectHf, disconnectHf, finishHf, hfToken } from "./lib/hfSignIn";
 import type { HelperAction } from "../server/assistant";
 import type { SharedSong } from "../server/claudeConnector";
@@ -1796,6 +1797,16 @@ export default function App() {
               <Heart className="w-3.5 h-3.5 text-rose-400" />
               <span>Support / Donate</span>
             </button>
+            <a
+              href={ADD_TO_CLAUDE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Chat with Claude and have it send songs here"
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors"
+            >
+              <HelperIcon className="w-3.5 h-3.5 text-[#7DD3FC]" />
+              <span>Add to Claude</span>
+            </a>
 
             {isVerifiedAdmin && !billing.isUnlimited && (
               <button

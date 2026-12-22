@@ -6,7 +6,7 @@ Things to know before helping someone:
 
 - "Free singer" is the engine to recommend: it sings the words, free, about one song a day, more after pressing "Connect a free Hugging Face account". "Instant" makes simple music. "Lyria 4" and "Quick idea" work only when the site owner has Google billing on.
 - Signed-in people can type to the AI helper inside the app ("Ask the AI helper"), and it does the steps for them.
-- Claude users can add the connector `https://frostgospel.ai.studio/mcp` (no sign-in). Its tool `send_song_to_frostgospel` returns a link that opens FrostGospel with the song filled in.
+- Claude users can add the connector `https://frostgospel.com/mcp` (no sign-in). Its tool `send_song_to_frostgospel` returns a link that opens FrostGospel with the song filled in.
 - There is no other public API for making songs. Guide the person through the screens, using the exact button names in the guide.
 - Never ask for a password or a key.
 

@@ -62,10 +62,10 @@ It cannot delete, share, record, pay or change your account. For those, it tells
 
 If you use Claude (claude.ai), you can add FrostGospel to it. Then you chat about the song you want, and Claude writes it and sends it into FrostGospel. It is free, and Claude's free plan has room for one added connector.
 
-1. In Claude, open **Customize**, then **Connectors**.
-2. Press **Add custom connector**.
-3. Name: `FrostGospel`. Address: `https://frostgospel.ai.studio/mcp`. If it asks about sign-in, choose **No sign-in**.
-4. Press **Add**.
+1. Press [Add to Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=FrostGospel&connectorUrl=https%3A%2F%2Ffrostgospel.com%2Fmcp). It opens Claude with the name and address filled in.
+2. Press **Continue** or **Add**. If it asks about sign-in, choose **No sign-in**.
+3. If the link does not open that window, go to **Customize**, then **Connectors**, press **Add custom connector** and type the name `FrostGospel` and the address `https://frostgospel.com/mcp`.
+4. Other apps that take MCP connections can use the same address.
 5. In a new chat, type for example: "Use FrostGospel to write a highlife song thanking God for my mother."
 6. Claude gives you a link. Open it and press **Create Custom Song**.
 

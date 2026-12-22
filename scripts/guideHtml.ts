@@ -6,7 +6,15 @@ const inline = (s: string) =>
     .split(/`([^`]+)`/)
     .map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : words(part)))
     .join("");
-const words = (s: string) =>
+const words = (s: string): string =>
+  s
+    .split(/(\[[^\]]+\]\(https:[^)\s]+\))/)
+    .map((part) => {
+      const link = part.match(/^\[([^\]]+)\]\((https:[^)\s]+)\)$/);
+      return link ? `<a href="${esc(link[2])}">${esc(link[1])}</a>` : plain(part);
+    })
+    .join("");
+const plain = (s: string) =>
   esc(s)
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/https:\/\/[a-z.]+[a-z]/g, (u) => `<a href="${u}/">${u.slice(8)}</a>`)

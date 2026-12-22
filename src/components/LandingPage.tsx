@@ -4,6 +4,7 @@ import type { User } from "firebase/auth";
 import { EXPLORE_TEMPLATES } from "../data/presets";
 import { EMPTY_PUBLIC_LINKS, fetchPublicLinks, type PublicLinks } from "../lib/publicLinks";
 import type { ExploreTemplate } from "../types";
+import { ADD_TO_CLAUDE_URL, CONNECTOR_ADDRESS } from "../lib/claudeLink";
 import { ChoirWindows } from "./ChoirWindows";
 import { DonateModal } from "./DonateModal";
 
@@ -311,6 +312,7 @@ export function LandingPage({
     }
   };
 
+  const [addressCopied, setAddressCopied] = useState(false);
   const railRef = useRef<HTMLUListElement | null>(null);
   const slideRail = (dir: 1 | -1) => {
     const rail = railRef.current;
@@ -335,7 +337,7 @@ export function LandingPage({
             <a href="#price" className="hover:text-white">Price</a>
             <a href="#questions" className="hover:text-white">Questions</a>
             <a href="/guide.html" className="hover:text-white">Guide</a>
-            <a href="/guide.html#use-frostgospel-from-claude" className="hover:text-white">Use it from Claude</a>
+            <a href="#claude" className="hover:text-white">Use it from Claude</a>
           </nav>
           <button type="button" onClick={handlePrimaryEntry} className="fg-btn-quiet">
             {authUser ? "Open the studio" : "Sign in"}
@@ -443,6 +445,43 @@ export function LandingPage({
             <button type="button" onClick={handlePrimaryEntry} className="fg-btn mt-8">
               {startLabel}
             </button>
+          </div>
+        </section>
+
+        <section id="claude" className="scroll-mt-16 bg-[#16255A]">
+          <div className="fg-wrap grid gap-10 py-16 lg:grid-cols-12 lg:gap-16 lg:py-20">
+            <div className="lg:col-span-7">
+              <h2 className="fg-poster text-[clamp(2rem,3.6vw,3.1rem)] leading-[1.06] text-white">Make songs from Claude</h2>
+              <p className="mt-5 max-w-[34rem] text-[17px] leading-relaxed text-[#C9D5EC]">
+                Do you use Claude? Add FrostGospel to it, then just chat about the song you want. Claude writes the words and sends the song here, ready to be sung.
+              </p>
+              <div className="mt-8 flex flex-wrap items-center gap-4">
+                <a href={ADD_TO_CLAUDE_URL} target="_blank" rel="noopener noreferrer" className="fg-btn">
+                  Add to Claude
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(CONNECTOR_ADDRESS).then(
+                      () => setAddressCopied(true),
+                      () => setAddressCopied(false)
+                    );
+                  }}
+                  className="fg-btn-quiet"
+                >
+                  <span aria-live="polite">{addressCopied ? "Address copied" : "Copy the MCP address"}</span>
+                </button>
+              </div>
+              <p className="mt-5 text-[15px] text-[#B9C7E4]">
+                For other apps that take MCP connections: <code className="select-all break-all text-white">{CONNECTOR_ADDRESS}</code>
+              </p>
+            </div>
+            <ol className="list-decimal space-y-4 self-center pl-5 text-[17px] leading-relaxed text-[#E6ECFA] lg:col-span-5">
+              <li>Press Add to Claude. The name and address are already filled in.</li>
+              <li>In Claude, press Continue or Add.</li>
+              <li>In a new chat, type: Use FrostGospel to write a praise song for my mother.</li>
+              <li>Open the link Claude gives you and press Create Custom Song.</li>
+            </ol>
           </div>
         </section>
 
