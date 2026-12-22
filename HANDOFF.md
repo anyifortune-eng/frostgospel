@@ -104,6 +104,24 @@ BandLab: 250K+ royalty-free Sounds with weekly claims; Sampler and Looper; SongS
 Next: Remaster (item 2 under "Next"), then a signed-in walk through BandLab and Suno in the owner's Chrome to refresh this gap list.
 Not possible on free tools: Custom Models (training), true voice cloning, paid distribution APIs.
 
+## Signed-in walk through Suno and BandLab (2026-12-22, free accounts, looked only, nothing created)
+Seen in Suno: models v6.1, v6.1-wild, v6, v6-wild (paid) and v6-mini (free). Create has three tabs: Songs, Speech (beta: spoken voice, male/female, background music on/off) and Visuals (images and 5-second video clips, separate credits). Songs > More options: Duration (auto/custom), Max Mode, Weirdness, Style Influence, Variety, Personalize (My Taste). Add Audio, Voice (record or upload your voice, paid) or Inspo (from a playlist, paid). "Help me write lyrics" cowriter beside the lyrics box. Studio 2.1 (Premier plan only; preview on free): text box that adds parts ("add a mellow piano part"), Video, automation, effects, own plugins, Learn hints. Free plan: 50 credits a day, NO song downloads, no commercial use, no stems, no crop/fade, no replace section. Earn credits: rate songs, invite friends (250 credits each after the friend makes 10 songs). Labs: Genre Wheel, Listen and Rank, MILO-1080 step sequencer.
+Seen in BandLab: Studio tracks: Voice/Audio, Virtual instruments, Drum Machine, Sampler (any sound becomes an instrument), Guitar (amps), Bass. AutoPitch: Classic, Duet, Big Harmony free; Natural, Third, Chip paid; AutoDetect Key. Keys: Smart Keys, Smart Chords, Arpeggiator, Sustain, scale lock. Effects: "Generate With Prompt" (AI), effect chain with Blend. Mastering: 8 presets (Universal, Fire, Clarity, Tape, Natural, Spatial, Cinematic, Punch), Intensity, Reference Matching (paid). Tools: Tuner, Latency Test. Project: Version History, Collaborators, Record Video, demo projects. Lyrics/Notes panel, redo, automation. Artist side: plays/followers dashboard, bio pages, press kit, song links, distribution, opportunities, licensing, boost, chat.
+Not opened: effect list, sampler screen, BandLab phone app, anything behind payment.
+
+### New build order from this walk (all free to build)
+1. **Keep recordings safe**: Studio drafts save only library, drum and loop tracks. Mic, upload and keyboard tracks are lost on refresh. Save them on the device (IndexedDB).
+2. **Better singing takes**: count-in, latency test/offset, and mic opened without echo cancelling and noise suppression (`getUserMedia({audio:true})` uses the phone-call defaults, which harm singing).
+3. **Harmonies from one voice** (Duet, Third, Choir): reuse `shiftPitch` in `src/lib/pitchCorrect.ts` with a different note target per part.
+4. **Remaster** (re-run an old song with a "how different" slider). Needs Lyria to test.
+5. **Smart chords** in Keys (one key plays a chord in the song's key), sustain, arpeggiator.
+6. **My stats** page (plays, likes, followers) and a shareable artist page.
+7. **Redo**, lyrics/notes panel inside Studio, tuner.
+8. **More mastering presets** (4 now, BandLab has 8) and reference matching.
+9. **Sampler**: play any recorded sound on the keys.
+10. **Invite a friend for credits** (check abuse and Gemini cost first).
+Already ahead of Suno's free plan: downloads, crop/fade, replace section, stems, Studio.
+
 ## Parity checklist vs the two apps
 AI Studio sync: AI Studio keeps its own copy. Before working in AI Studio, tap GitHub icon > "Pull changes to Google AI Studio". Never push from an AI Studio copy that has not pulled first, or it overwrites newer work on GitHub.
 
