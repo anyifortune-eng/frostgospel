@@ -179,3 +179,6 @@ BandLab: multitrack studio Y, instruments partial, drum machine Y, effects Y, ma
 - Modal gives $30 of graphics-card time a month but its own billing page says a payment card is required, so it breaks the "no card" rule.
 - Cloudflare Workers AI: 10,000 free units a day with no card, enough for well over 100 FLUX pictures. A good backup for covers if the Hugging Face pages close (needs an account and a token in Render).
 - Partner programmes looked at: ElevenLabs Startup Grants (12 months free, for companies under 25 people with a business email and a plan to earn; Fortune must apply himself), Google for Startups, Claude startup programme (sources disagree on whether it is open). A FrostGospel connector for Claude is possible free of charge: people would use their own Claude account.
+
+## Search (22 Dec 2026)
+- `public/6bbd44692f02e8f61fdecc0e0819185f.txt` is the IndexNow key (public on purpose). After adding pages, tell Bing and friends: `curl "https://api.indexnow.org/indexnow?url=<page>&key=6bbd44692f02e8f61fdecc0e0819185f"`. Google does not use IndexNow: use Search Console > URL inspection > Request indexing.
