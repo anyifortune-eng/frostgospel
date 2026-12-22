@@ -80,7 +80,7 @@ Each one: small change, tests, browser check, HANDOFF update, push.
 1. ~~Lyric video~~ DONE (2026-12-22). Do not rebuild it. Possible later upgrade: let the user tap to set when each lyric line starts.
 2. ~~Free sound library~~ DONE (2026-12-22): Studio > Sounds, 40 sounds generated in code (`src/lib/soundLibrary.ts`). Do not rebuild it. To add a sound: add a `SoundSpec` to `SOUNDS` and a `case` in `playSound`, then run `npm run test:sounds`. Never add downloaded sound files unless the owner confirms they are CC0.
 3. ~~Voice Cleaner~~ DONE (2026-12-22): Studio clip toolbar "Clean voice" (`src/lib/voiceCleaner.ts`). Do not rebuild it. Tune it only by changing the numbers in `computeGateGains` / `cleanVoiceBuffer`, then run `npm run test:voice`.
-4. ~~MIDI keyboard~~ DONE (2026-12-22): Studio > Keys (`src/lib/keyboardSynth.ts`, `src/components/KeysPanel.tsx`). Do not rebuild it. Possible later upgrade: edit notes in the piano roll, more sounds.
+4. ~~MIDI keyboard~~ DONE (2026-12-22): Studio > Keys (`src/lib/keyboardSynth.ts`, `src/components/KeysPanel.tsx`). Do not rebuild it. Upgraded 2026-12-22: play-along recording, piano-roll editing, MIDI import/export, Edit notes on keyboard tracks, instrument picker (`InstrumentPicker.tsx`, `PianoRoll.tsx`, `src/lib/midiFile.ts`).
 5. ~~Sample / Mashup~~ DONE (2026-12-22): song inspector > Edit & Tools > Sample & Mashup (`src/lib/sampleSlice.ts`, `src/components/SamplePanel.tsx`). Do not rebuild it.
 
 ## 5. If you get stuck

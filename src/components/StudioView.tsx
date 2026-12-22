@@ -31,7 +31,9 @@ import {
 } from "lucide-react";
 import { saveBlob } from "../lib/download";
 import { SoundsBrowser } from "./SoundsBrowser";
-import { KeysPanel } from "./KeysPanel";
+import { KeysPanel, type KeysEditTarget, type KeysTake } from "./KeysPanel";
+import { InstrumentPicker, type InstrumentChoice } from "./InstrumentPicker";
+import type { SynthPresetId } from "../lib/keyboardSynth";
 import { cleanVoiceBuffer } from "../lib/voiceCleaner";
 import type { SoundSpec } from "../lib/soundLibrary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -722,8 +724,64 @@ export function StudioView({
   const handleAddSound = (spec: SoundSpec, buf: AudioBuffer) =>
     addBufferTrack(spec.keyed ? `${spec.name} (${musicalKey})` : spec.name, spec.color, buf);
 
-  /** Adds any rendered audio (Sounds tab, Keys takes) as a new track at the start of the timeline. */
-  const addBufferTrack = (name: string, color: string, buf: AudioBuffer) => {
+  // Keys: editing a saved keyboard track, and the "Import MIDI" shortcut.
+  const [keysEdit, setKeysEdit] = useState<KeysEditTarget | null>(null);
+  const [midiImportRequest, setMidiImportRequest] = useState(0);
+
+  /** Saves a Keys take: a new track at its start time, or an update of the track being edited. */
+  const handleSaveKeysTake = (take: KeysTake) => {
+    const peaks = extractPeaks(take.buffer, 160);
+    pushUndo();
+    if (take.replaceTrackId) {
+      setTracks((prev) =>
+        prev.map((t) =>
+          t.id === take.replaceTrackId
+            ? {
+                ...t,
+                buffer: take.buffer,
+                peaks,
+                durationSec: take.buffer.duration,
+                trimStartSec: 0,
+                trimEndSec: undefined,
+                keysNotes: take.notes,
+                keysInstrument: take.instrument,
+                color: take.color,
+              }
+            : t
+        )
+      );
+      setKeysEdit(null);
+      return;
+    }
+    const id = addBufferTrack(take.name, take.color, take.buffer, take.offsetSec, {
+      keysNotes: take.notes,
+      keysInstrument: take.instrument,
+    });
+    setSelectedId(id);
+  };
+
+  /** Instrument picker (empty Studio and Add track menu). */
+  const handlePickInstrument = (choice: InstrumentChoice) => {
+    setShowAddMenu(false);
+    setRoom("workbench");
+    if (choice === "voice") return void handleToggleRecord();
+    if (choice === "import-audio") return fileInputRef.current?.click();
+    if (choice === "import-midi") {
+      setDockTab("keys");
+      setMidiImportRequest((n) => n + 1);
+      return;
+    }
+    setDockTab(choice === "keys" ? "keys" : choice === "drums" ? "drums" : choice === "sounds" ? "sounds" : "loops");
+  };
+
+  /** Adds any rendered audio (Sounds tab, Keys takes) as a new track. Returns the new track id. */
+  const addBufferTrack = (
+    name: string,
+    color: string,
+    buf: AudioBuffer,
+    offsetSec = 0,
+    extra: Partial<StudioTrack> = {}
+  ) => {
     const newTrack: StudioTrack = {
       id: `st_snd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       name,
@@ -734,7 +792,7 @@ export function StudioView({
       muted: false,
       solo: false,
       armed: false,
-      offsetSec: 0,
+      offsetSec: Math.max(0, offsetSec),
       trimStartSec: 0,
       durationSec: buf.duration,
       fadeInSec: 0.005,
@@ -743,10 +801,12 @@ export function StudioView({
       peaks: extractPeaks(buf, 160),
       buffer: buf,
       fx: { ...DEFAULT_FX },
+      ...extra,
     };
     pushUndo();
     setTracks((prev) => [...prev, newTrack]);
     setSelectedId(newTrack.id);
+    return newTrack.id;
   };
 
   const handleAddStudioLoop = async (
@@ -1718,47 +1778,14 @@ export function StudioView({
           </button>
 
           {showAddMenu && (
-            <div className="absolute right-0 top-11 z-40 w-64 rounded-xl bg-[#111722] border border-white/[0.12] shadow-2xl p-2 space-y-1">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-white/[0.07] text-left"
-              >
-                <Upload className="w-3.5 h-3.5 text-[#7DD3FC]" />
-                Import Audio (MP3 / WAV)
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleToggleRecord()}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-white/[0.07] text-left"
-              >
-                <Mic className="w-3.5 h-3.5 text-rose-400" />
-                Record Live Vocal / Mic
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRoom("workbench");
-                  setDockTab("drums");
-                  setShowAddMenu(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-white/[0.07] text-left"
-              >
-                <Drum className="w-3.5 h-3.5 text-amber-300" />
-                Open Drum Machine
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRoom("workbench");
-                  setDockTab("loops");
-                  setShowAddMenu(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-white/[0.07] text-left"
-              >
-                <Music className="w-3.5 h-3.5 text-emerald-300" />
-                Add Instrument Loop ({musicalKey})
-              </button>
+            <div className="fixed inset-x-2 bottom-2 z-50 max-h-[80vh] overflow-y-auto sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-11 sm:z-40 sm:w-72 rounded-xl bg-[#111722] border border-white/[0.12] shadow-2xl p-2 space-y-1">
+              <div className="flex items-center justify-between px-2 pt-1 pb-1.5">
+                <span className="text-xs font-semibold text-white">Add a track</span>
+                <button type="button" onClick={() => setShowAddMenu(false)} className="text-[11px] text-slate-400 hover:text-white">
+                  Close
+                </button>
+              </div>
+              <InstrumentPicker compact onPick={handlePickInstrument} />
               {libraryTracks.length > 0 && (
                 <>
                   <div className="my-1 border-t border-white/[0.08]" />
@@ -2188,6 +2215,26 @@ export function StudioView({
                   <Sparkles className="w-3 h-3 text-[#7DD3FC]" />
                   Clean voice
                 </button>
+                {selectedTrack?.keysNotes && selectedTrack.keysNotes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKeysEdit({
+                        trackId: selectedTrack.id,
+                        name: selectedTrack.name,
+                        notes: selectedTrack.keysNotes!,
+                        instrument: (selectedTrack.keysInstrument || "piano") as SynthPresetId,
+                        offsetSec: selectedTrack.offsetSec,
+                      });
+                      setDockTab("keys");
+                    }}
+                    title="Edit the notes of this keyboard part"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#7DD3FC]/15 hover:bg-[#7DD3FC]/25 text-[11px] text-[#BAE6FD] whitespace-nowrap"
+                  >
+                    <Piano className="w-3 h-3" />
+                    Edit notes
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleReverseSelected()}
@@ -2274,29 +2321,14 @@ export function StudioView({
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-5">
                 <div className="max-w-lg space-y-2">
                   <h1 className="text-2xl font-display font-semibold text-white">
-                    FrostGospel Studio
+                    What do you want to add?
                   </h1>
                   <p className="text-sm text-slate-400 leading-relaxed">
-                    Start hands-on in the Workbench, open the Setup Assistant for instant rig configuration, or switch to the Producer tab to build a session with plain prompts.
+                    Pick an instrument to start. You can sing, play the keyboard, make a beat, or bring in your own audio. Or let the Assistant set up a session for you.
                   </p>
                 </div>
+                <InstrumentPicker onPick={handlePickInstrument} />
                 <div className="flex flex-wrap items-center justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold"
-                  >
-                    <Upload className="w-4 h-4" />
-                    Import Audio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleRecord()}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-medium"
-                  >
-                    <Mic className="w-4 h-4 text-rose-400" />
-                    Record Vocal
-                  </button>
                   <button
                     type="button"
                     onClick={() => setAssistantOpen(true)}
@@ -2912,7 +2944,18 @@ export function StudioView({
               )}
 
               {dockTab === "keys" && (
-                <KeysPanel bpm={bpm} disabled={Boolean(busyLabel)} onAdd={addBufferTrack} onToast={onToast} />
+                <KeysPanel
+                  bpm={bpm}
+                  playheadSec={playheadSec}
+                  disabled={Boolean(busyLabel)}
+                  onPlayAlongStart={() => void startPlaybackAt(playheadSec)}
+                  onPlayAlongStop={stopPlayback}
+                  editTarget={keysEdit}
+                  onCancelEdit={() => setKeysEdit(null)}
+                  onSaveTake={handleSaveKeysTake}
+                  onToast={onToast}
+                  midiImportRequest={midiImportRequest}
+                />
               )}
 
               {dockTab === "sounds" && (

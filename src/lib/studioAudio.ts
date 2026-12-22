@@ -31,6 +31,9 @@ export interface StudioTrack {
   presetName?: string;
   loopKind?: StudioLoopKind;
   sourceAudioUrl?: string;
+  /** Keyboard tracks keep their notes so they can be edited again (Keys tab). */
+  keysNotes?: Array<{ midi: number; start: number; duration: number; velocity: number }>;
+  keysInstrument?: string;
 }
 
 export type MasterProfileId = "off" | "warm-gospel" | "clarity" | "fire" | "tape";
