@@ -8,6 +8,7 @@ import { GoogleGenAI, type Interactions } from "@google/genai";
 import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
 import { registerPersonaRoutes } from "./server/personas.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
+import { serveBuiltSite } from "./server/staticAssets.ts";
 import {
   loadPublicLinks,
   readStoredPublicLinks,
@@ -5270,12 +5271,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), "dist");
-    app.use("/src/assets", express.static(path.resolve(process.cwd(), "src/assets")));
-    app.use(express.static(distDir));
-    app.get("*", (_req, res) => {
-      res.sendFile(path.join(distDir, "index.html"));
-    });
+    serveBuiltSite(app, path.resolve(process.cwd(), "dist"), path.resolve(process.cwd(), "src/assets"));
   }
 
   app.listen(PORT, "0.0.0.0", () => {

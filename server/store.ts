@@ -59,7 +59,7 @@ interface Backend {
   listUsers(): Promise<Array<{ key: string; data: Json }>>;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), "data");
+const DATA_DIR = process.env.FROSTGOSPEL_DATA_DIR?.trim() || path.resolve(process.cwd(), "data");
 const USERS_DIR = path.join(DATA_DIR, "users");
 const GLOBAL_FILE = path.join(DATA_DIR, "global.json");
 const SAFE_KEY_RE = /^[a-zA-Z0-9_-]{1,140}$/;
