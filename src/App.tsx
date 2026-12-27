@@ -35,6 +35,8 @@ import type { HelperAction } from "../server/assistant";
 import type { SharedSong } from "../server/claudeConnector";
 import { BillingModal } from "./components/BillingModal";
 import { DonateModal } from "./components/DonateModal";
+import { Mic2 } from "lucide-react";
+import { TeachAiModal } from "./components/TeachAiModal";
 import { EMPTY_PUBLIC_LINKS, fetchPublicLinks, type PublicLinks } from "./lib/publicLinks";
 import { LaunchReminder } from "./components/LaunchReminder";
 import { ProComingSoon } from "./components/ProComingSoon";
@@ -194,6 +196,7 @@ export default function App() {
   const [hfOn, setHfOn] = useState(() => hfToken() !== null);
   const [publicLinks, setPublicLinks] = useState<PublicLinks>(EMPTY_PUBLIC_LINKS);
   const [showDonateModal, setShowDonateModal] = useState(false);
+  const [showTeach, setShowTeach] = useState(false);
 
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
@@ -1366,6 +1369,16 @@ export default function App() {
             pendingTemplateTargetRef.current = null;
             setEntryPhase("intent");
           }}
+          onTeachAi={() => {
+            setShowTeach(true);
+            if (authUser) {
+              window.sessionStorage.setItem("fg_entered", "1");
+              setEntryPhase("app");
+            } else {
+              pendingTemplateTargetRef.current = null;
+              setEntryPhase("auth");
+            }
+          }}
           onEnterStudioDirect={() => {
             if (typeof window !== "undefined") {
               window.sessionStorage.setItem("fg_entered", "1");
@@ -1796,6 +1809,17 @@ export default function App() {
             >
               <Heart className="w-3.5 h-3.5 text-rose-400" />
               <span>Support / Donate</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTeach(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors"
+            >
+              <Mic2 className="w-3.5 h-3.5 text-[#FFD67A]" />
+              <span>Teach our AI</span>
             </button>
             <a
               href={ADD_TO_CLAUDE_URL}
@@ -2525,6 +2549,9 @@ export default function App() {
         onSeeDetails={() => setShowBillingModal(true)}
       />
 
+      {showTeach && (
+        <TeachAiModal signedIn={Boolean(authUser)} onSignIn={() => { setShowTeach(false); setShowAuthModal(true); }} onClose={() => setShowTeach(false)} />
+      )}
       {showDonateModal && (
         <DonateModal links={publicLinks} onClose={() => setShowDonateModal(false)} />
       )}

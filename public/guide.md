@@ -249,3 +249,13 @@ Only bring in songs you have the right to use.
 ## Contact
 
 FrostGospel is made by Anyi Fortune. Email: anyifortune33@gmail.com
+
+## Teach our AI
+
+You can give FrostGospel a song to help its own music AI learn our gospel sound.
+
+1. Press **Teach our AI** in the side menu, or **Give a song** on the front page. Sign in if it asks.
+2. Choose the song file, then type the title, who sang it, who wrote it and the exact words.
+3. Tick the three permission boxes. Only your own songs or old hymns are accepted, and everyone who sang must agree.
+4. Press **Give this song**. A person listens to it before it is used.
+5. To remove a song, open **Teach our AI** again and press **Take back**.

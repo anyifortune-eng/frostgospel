@@ -13,6 +13,7 @@ interface LandingPageProps {
   onGoSignIn: () => void;
   onContinueAsGuest: () => void;
   onEnterStudioDirect: () => void;
+  onTeachAi: () => void;
   onOpenTemplateInComposer?: (tpl: ExploreTemplate) => void;
   onOpenTemplateInStudio?: (tpl: ExploreTemplate) => void;
 }
@@ -81,6 +82,7 @@ export function LandingPage({
   authUser,
   onGoSignIn,
   onEnterStudioDirect,
+  onTeachAi,
   onOpenTemplateInComposer,
   onOpenTemplateInStudio,
 }: LandingPageProps) {
@@ -448,6 +450,21 @@ export function LandingPage({
           </div>
         </section>
 
+        <section id="teach" className="scroll-mt-16 bg-[#FFD67A] text-[#0B1636]">
+          <div className="fg-wrap grid gap-8 py-16 lg:grid-cols-12 lg:gap-16 lg:py-20">
+            <h2 className="fg-poster text-[clamp(2.2rem,4.4vw,3.8rem)] leading-[1.04] lg:col-span-7">Teach our AI how your church sings</h2>
+            <div className="lg:col-span-5">
+              <p className="text-[17px] leading-relaxed">
+                We are building a music AI that knows our own gospel sound. Give a song your choir or group sang, with the words, and it learns from you. You keep your song, and you can take it back.
+              </p>
+              <button type="button" onClick={onTeachAi} className="mt-7 rounded-full bg-[#0B1636] px-7 py-3.5 text-[17px] font-semibold text-white hover:bg-[#16255A]">
+                Give a song
+              </button>
+              <p className="mt-4 text-[15px]">Your own songs and old hymns only. Everyone who sang must agree.</p>
+            </div>
+          </div>
+        </section>
+
         <section id="claude" className="scroll-mt-16 bg-[#16255A]">
           <div className="fg-wrap grid gap-10 py-16 lg:grid-cols-12 lg:gap-16 lg:py-20">
             <div className="lg:col-span-7">
@@ -594,6 +611,7 @@ export function LandingPage({
           <nav aria-label="Help" className="flex flex-col gap-3">
             <a href="#questions" className="hover:text-white">Questions</a>
             <a href="/guide.html" className="hover:text-white">Guide</a>
+            <a href="#teach" className="hover:text-white">Teach our AI</a>
             <a href="/about.html" className="hover:text-white">About</a>
             <a href="/privacy.html" className="hover:text-white">Privacy Policy</a>
             <a href="/terms.html" className="hover:text-white">Terms of Service</a>

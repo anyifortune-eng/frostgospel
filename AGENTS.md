@@ -115,6 +115,10 @@ Gemini's free plan covers text only. Songs with Lyria and AI covers need Google 
 ## Free engines
 Songs and covers from Hugging Face are called from the visitor's browser only, never from our server and never with a key of ours in the browser. If a page stops working, add another to the lists in `src/lib/freeSinger.ts`. Heavy work on the server must run in a worker, or Render restarts the site.
 
+## Training songs
+
+Only songs with recorded permission (Teach our AI, approved by the owner) or a checked public domain or open licence may be used to train the AI. Never add other artists' recordings, and never hide where training songs came from.
+
 ## Working together (Claude and Google AI Studio's Gemini), asked for by Fortune on 22 Dec 2026
 GitHub `main` is the one true copy. Only one AI edits at a time.
 1. Start: pull from GitHub (AI Studio: GitHub icon > "Pull changes to Google AI Studio"). Read the newest lines of HANDOFF.md.

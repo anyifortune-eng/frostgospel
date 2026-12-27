@@ -22,6 +22,7 @@ import {
   isVerifiedAdminUser,
 } from "../lib/firebase";
 import { GoogleLogo } from "./GoogleLogo";
+import { TeachAiReview } from "./TeachAiModal";
 import type {
   AdminAiMessage,
   AdminSettings,
@@ -52,7 +53,7 @@ interface AdminPanelProps {
   onDownloadTrack: (track: Track) => void;
 }
 
-type AdminTab = "ai" | "settings" | "promos" | "tracks";
+type AdminTab = "ai" | "settings" | "promos" | "tracks" | "teach";
 
 const QUICK_AI_COMMANDS = [
   "Give me a quick overview of FrostGospel right now.",
@@ -626,6 +627,7 @@ export function AdminPanel({
     { id: "settings", label: "Settings & Custom" },
     { id: "promos", label: "Promo Codes" },
     { id: "tracks", label: `Tracks (${tracks.length})` },
+    { id: "teach", label: "Teach our AI" },
   ];
 
   return (
@@ -1459,6 +1461,8 @@ export function AdminPanel({
       )}
 
       {/* TRACKS TAB */}
+      {tab === "teach" && <TeachAiReview />}
+
       {tab === "tracks" && (
         <section className="rounded-xl bg-[#0F131B] border border-white/[0.08] overflow-hidden">
           {tracks.length === 0 ? (

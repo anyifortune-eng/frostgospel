@@ -7,6 +7,7 @@ import path from "path";
 import { GoogleGenAI, type Interactions } from "@google/genai";
 import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
 import { registerPersonaRoutes } from "./server/personas.ts";
+import { registerTeachRoutes } from "./server/teachAi.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
 import { serveBuiltSite } from "./server/staticAssets.ts";
 import {
@@ -1657,6 +1658,7 @@ app.post(
 
 registerSocialRoutes(app);
 registerPersonaRoutes(app);
+registerTeachRoutes(app, { upload: audioUpload.single("audio"), keepContext, requireAdmin: requireVerifiedAdmin });
 
 // Public listening link for community songs. The owner is looked up here, so
 // no account id ever appears in a link.
