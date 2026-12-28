@@ -590,7 +590,7 @@ export function CreatePanel({
               <button
                 type="button"
                 onClick={() => selectEngine("frost-synth")}
-                title="Fast, always-available WAV synthesis"
+                title="Quick music with no singer"
                 className={`py-1.5 px-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   composer.model === "frost-synth"
                     ? "bg-[#152436] text-[#7DD3FC]"
@@ -598,7 +598,7 @@ export function CreatePanel({
                 }`}
               >
                 <span className="block">Instant</span>
-                <span className="block text-[9px] font-normal opacity-70">free music</span>
+                <span className="block text-[9px] font-normal opacity-70">no singing</span>
               </button>
               <button
                 type="button"
@@ -714,7 +714,7 @@ export function CreatePanel({
                 onClick={onSwitchToFreeAndGenerate}
                 className="w-full py-1.5 px-3 rounded-md bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] font-semibold text-xs transition-colors"
               >
-                {errorCode === "QUOTA_EXHAUSTED" ? "Sing it with Free singer now" : "Make instant music now"}
+                {errorCode === "QUOTA_EXHAUSTED" ? "Sing it with Free singer now" : "Make instant music now (no singing)"}
               </button>
             )}
             {(errorCode === "CREDITS_EXHAUSTED" || errorCode === "DURATION_UPGRADE_REQUIRED") && (
@@ -1309,7 +1309,7 @@ export function CreatePanel({
                 <div>
                   <p className="text-xs font-medium text-slate-200">Voice Reference (AI Ear)</p>
                   <p className="text-[11px] text-slate-500">
-                    Record or upload your voice — AI listens to your melody &amp; sings your song
+                    Sing or hum. The AI listens, writes the song, and the free singer sings it
                   </p>
                 </div>
                 {userVoiceFile && (

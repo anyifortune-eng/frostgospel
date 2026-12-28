@@ -39,7 +39,7 @@ If it stops after some hours, press the button again. **Disconnect** removes it 
 | Engine on the Create page | What it makes | Limits |
 |---|---|---|
 | **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Made by ACE-Step, an open music engine, on Hugging Face. | Up to 4:00. About one song a day without a Hugging Face account, shared by people on the same network. Connect a free account for more. |
-| **Instant** (free music) | Music made on our server, saved as WAV. If you are signed in, a simple computer voice may also sing. That voice has a small daily amount shared by everybody. | Up to 4:00. Uses 1 credit. |
+| **Instant** (no singing) | Music only, made quickly on our server, saved as WAV. Good for practice or for singing on yourself. | Up to 4:00. Uses 1 credit. |
 | **Lyria 4** (best + vocals) | A full song with real-sounding singing, made by Google. Needs sign-in. | Up to 4:00. Works only when the site owner has paid Google billing switched on. |
 | **Quick idea** (30-second clip) | A short clip by Google. Needs sign-in. | 30 seconds, MP3. Same billing rule. |
 
@@ -49,14 +49,17 @@ Each free account gets 3 song credits a day. They come back at midnight UTC (1 a
 
 ## Ask the AI helper
 
-Press **Ask the AI helper** on a computer or **Ask AI** on a phone, then type what you want in English or Pidgin. Sign-in is needed. The helper does it on the screen:
+Press **Ask the AI helper** on a computer or **Ask AI** on a phone. Sign-in is needed. Type, or press the microphone and speak. You can chat about music, songwriting or the app, or tell it what to do:
 
-- writes a song, fills in the Create page and starts making it: "Write a highlife praise song about answered prayer and make it"
-- changes the song in the boxes: "Make it slower, with a woman singing"
-- opens a page, opens or plays one of your songs, or draws a new cover for it
-- answers questions about how to use the app
+- write a song, fill in the Create page and start making it: "Write a highlife praise song about answered prayer and make it"
+- change a song: "Make my newest song slower, with a woman singing"
+- play, pause, skip, open, download, rename, like, pin or move a song, or draw a new cover for it
+- open a song in the Studio, or tell the Studio what to set up: "96 BPM worship beat in G with organ"
+- make a workspace, or open any page
 
-It cannot delete, share, record, pay or change your account. For those, it tells you which button to press. It is an AI, so check what it writes.
+It shows each step while it works. When it changes your Create boxes or a song's name, press **Undo** to go back. It asks before it deletes a song or puts one in the Community: nothing happens until you press the button. It cannot pay, record or change your account.
+
+Your chats are kept in your account. Press the clock button (on a computer they are on the left) to open, rename or delete an old chat, or press **New chat**. It keeps your newest 40 chats. On a computer the chat can move to the side, so you see the app next to it. It is an AI, so check what it writes.
 
 ## Use FrostGospel from Claude
 
@@ -70,6 +73,15 @@ If you use Claude (claude.ai), you can add FrostGospel to it. Then you chat abou
 6. Claude gives you a link. Open it and press **Create Custom Song**.
 
 Claude cannot see your FrostGospel account, songs or recordings. Anyone who has a song link can read the words, and the link works for 30 days. If the first try is slow, the free server was asleep: try again after a minute.
+
+## Get better singing
+
+- Choose **Free singer**. **Instant** has no singer.
+- Leave **Song length** on **Auto**. The app then gives every line enough time. Too many words in a short song sound like reading.
+- Keep each line short: one breath, about 6 to 10 syllables.
+- Write the style with 3 to 5 instruments, the singer, the speed and the key: "highlife praise, talking drum, bright guitars, bass, male singer, 108 BPM, G major".
+- Connect a free Hugging Face account. The app can then use the engine that plans the tune before it sings.
+- If a song is not good, make it again. Each try is different.
 
 ## Create a song
 
@@ -236,8 +248,8 @@ Only bring in songs you have the right to use.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| "Today's free singing time is finished" | Hugging Face's free amount for you is used up | Press **Connect Hugging Face for more songs (free)**, wait for the time shown, or press **Make instant music now** |
-| "The free singer is not answering" | The free engine is busy or closed for a while | Try again in a few minutes, or press **Make instant music now** |
+| "Today's free singing time is finished" | Hugging Face's free amount for you is used up | Press **Connect Hugging Face for more songs (free)**, wait for the time shown, or press **Make instant music now (no singing)** |
+| "The free singer is not answering" | The free engine is busy or closed for a while | Try again in a few minutes, or press **Make instant music now (no singing)** |
 | "Lyria ... is not switched on yet" | Google does not give Lyria for free and the owner has not switched billing on | Press **Sing it with Free singer now** |
 | "All of today's Lyria songs have been used" | The site's daily limit is reached | Use **Free singer**, or come back tomorrow |
 | "The AI is very busy right now" | Too many people at once | Wait a minute and try again |

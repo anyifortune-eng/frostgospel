@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { cleanActions, plainCoverIdea } from "./assistant.ts";
+import fs from "node:fs";
+import { cleanActions, CONFIRM, partialText, plainCoverIdea } from "./assistant.ts";
 import { renderScoreInWorker } from "./synthRender.ts";
-import { limitWait, readWav, songInput, wavToMp3 } from "../src/lib/freeSinger.ts";
+import { limitWait, readWav, wavToMp3 } from "../src/lib/freeSinger.ts";
+import { planSong } from "../src/lib/singPlan.ts";
 
 async function main() {
   // Hugging Face's own words, seen on 22 Dec 2026
@@ -10,13 +12,30 @@ async function main() {
   assert.equal(limitWait("You have exceeded your ZeroGPU runs limit. Authenticate with a Hugging Face token"), "");
   assert.equal(limitWait("Connection lost"), null);
 
-  assert.equal(songInput({ style: "x".repeat(900), lyrics: "a", seconds: 60, instrumental: false }, "female").style.length, 510);
-  assert.ok(songInput({ style: "highlife", lyrics: "a", seconds: 60, instrumental: false }, "choir").style.startsWith("full gospel choir"));
-  assert.equal(songInput({ style: "highlife", lyrics: "words", seconds: 60, instrumental: true }, "auto").lyrics, "[Instrumental]");
+  // The engine must sing, not read: enough time for every line, plain tags, one breath a line.
+  const four = (a: string) => Array.from({ length: 4 }, (_, i) => `${a} the Lord has made me sing ${i}`).join("\n");
+  const sheet = `[Verse 1 | Hammond organ enters]\n${four("Now")}\n\n[Chorus | stacked harmonies]\n${four("Oh")}\n\n[Verse 2]\n${four("Then")}\n\n[Chorus]\n${four("Oh")}`;
+  const song = { style: "highlife praise, talking drum, 100 BPM, G major", lyrics: sheet, seconds: 90, instrumental: false };
+  const auto = planSong({ ...song, auto: true }, "male");
+  assert.ok(auto.seconds >= 95 && auto.seconds <= 150, `16 lines need about two minutes, got ${auto.seconds}`);
+  assert.deepEqual([auto.bpm, auto.key, auto.language, auto.note], [100, "G Major", "en", ""]);
+  assert.ok(auto.lyrics.startsWith("[Verse 1]\n") && auto.lyrics.includes("[Chorus]\n") && !auto.lyrics.includes("|"));
+  assert.ok(auto.caption.startsWith("male lead singer") && /sung vocals/.test(auto.caption));
+  const short = planSong({ ...song, seconds: 35 }, "auto");
+  assert.ok(short.seconds === 35 && short.lyrics.includes("[Chorus]") && !short.lyrics.includes("Verse 2") && /of 16 lines/.test(short.note), "a short song sings fewer words instead of rushing");
+  assert.ok(planSong({ ...song, style: "x".repeat(900) }, "female").caption.endsWith("in tune with the band"), "a long style never cuts off the singing instruction");
+  assert.ok(planSong({ ...song, style: "x".repeat(900) }, "female").caption.length <= 510);
+  assert.equal(planSong({ ...song, instrumental: true }, "auto").lyrics, "[Instrumental]");
+  const long = planSong({ ...song, auto: true, lyrics: "[Verse 1]\nWhen I was walking through the valley of the shadow all alone, You came and held my trembling hand" }, "auto");
+  assert.ok(long.lyrics.split("\n").length >= 3, "a long line becomes shorter breaths");
+  assert.ok(planSong({ ...song, auto: true, lyrics: "One line here\nTwo line here\n\nSing it again\nSing it\n\nThree line\n\nSing it again\nSing it" }, "auto").lyrics.includes("[Chorus]\nSing it again"), "the part that comes again is the chorus");
+  assert.ok(!/tts/i.test(fs.readFileSync("server.ts", "utf8").match(/requestedModel === "frost-synth"[\s\S]{0,9000}/)![0]), "Instant must not use a talking voice");
 
   const acts = cleanActions(
     [
-      { type: "delete_song", songId: "a" },
+      { type: "delete_song", songId: "someone-elses" },
+      { type: "pay", amount: 5 },
+      { type: "move_song", songId: "a", workspaceId: "not-mine" },
       { type: "open_page", page: "admin" },
       { type: "open_song", songId: "someone-elses" },
       { type: "play_song", songId: "a" },
@@ -25,6 +44,10 @@ async function main() {
     new Set(["a"])
   );
   assert.deepEqual(acts.map((a) => a.type), ["play_song", "fill_song"], "only safe, known actions on your own songs");
+  assert.ok(CONFIRM.has("delete_song") && CONFIRM.has("share_song"), "big steps wait for a press");
+  assert.equal(partialText('{"reply":"I am \\"on it\\" now\\nWrit', "reply"), 'I am "on it" now\nWrit');
+  assert.equal(partialText('{"reply":"ends in half a letter \\u00', "reply"), "ends in half a letter ");
+  assert.equal(partialText('{"re', "reply"), "");
   const fill = acts[1] as { style: string; seconds: number; singer?: string };
   assert.deepEqual([fill.style.length, fill.seconds, fill.singer], [500, 240, undefined]);
   assert.ok(!/title|album|cover/i.test(plainCoverIdea("My title", "highlife")), "words like 'title' make the picture engine write on the picture");

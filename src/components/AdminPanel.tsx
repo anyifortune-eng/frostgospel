@@ -49,7 +49,7 @@ interface AdminPanelProps {
   onCustomSettingsChange: (customSettings: CustomSetting[]) => void;
   onTracksSync: (tracks: Track[]) => void;
   onWorkspacesSync: (workspaces: Workspace[]) => void;
-  onDeleteTrack: (track: Track) => Promise<void>;
+  onDeleteTrack: (track: Track) => Promise<unknown>;
   onDownloadTrack: (track: Track) => void;
 }
 

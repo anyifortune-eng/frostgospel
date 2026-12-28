@@ -5,9 +5,10 @@ import fs from "fs";
 import multer from "multer";
 import path from "path";
 import { GoogleGenAI, type Interactions } from "@google/genai";
-import { publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
+import { pidOf, publicOwnerOf, registerSocialRoutes, removeFromFeed } from "./server/social.ts";
 import { registerPersonaRoutes } from "./server/personas.ts";
 import { registerTeachRoutes } from "./server/teachAi.ts";
+import { chatMessages, keepExchange, registerHelperChatRoutes } from "./server/helperChats.ts";
 import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
 import { serveBuiltSite } from "./server/staticAssets.ts";
 import {
@@ -16,9 +17,9 @@ import {
   resolvePublicLinks,
   saveStoredPublicLinks,
 } from "./server/publicLinks.ts";
-import { askAi } from "./server/ai.ts";
+import { askAi, streamAi } from "./server/ai.ts";
 import { registerClaudeConnector } from "./server/claudeConnector.ts";
-import { cleanActions, coverPrompt, HELPER_SCHEMA, helperInstruction, plainCoverIdea } from "./server/assistant.ts";
+import { cleanActions, cleanSuggestions, coverPrompt, partialText, HELPER_SCHEMA, helperInstruction, plainCoverIdea } from "./server/assistant.ts";
 import { renderScoreInWorker } from "./server/synthRender.ts";
 import {
   isFreePlanRefusal,
@@ -33,13 +34,11 @@ import { buildEditPrompt, EDIT_KINDS, editedTitle, type EditKind } from "./serve
 import {
   analyzeVoiceForAiEar,
   researchCulturalArtistStyle,
-  synthesizeVocalSections as synthesizeVocalSectionsRemote,
   type CulturalResearchProfile,
 } from "./server/musicResearch.ts";
 import {
   type MusicalScore,
   type SynthInstrumentStyle,
-  type VocalSectionClip,
 } from "./server/synthEngine.ts";
 import {
   currentContext,
@@ -1479,18 +1478,6 @@ async function composeScoreWithGemini(params: {
       usedFallback: true,
     };
   }
-}
-
-async function synthesizeVocalSections(params: {
-  lyrics: string;
-  stylePrompt: string;
-  vocalGender: string;
-  voicePersona?: string;
-  culturalResearch?: CulturalResearchProfile;
-  voiceDeliveryHint?: string;
-}): Promise<VocalSectionClip[]> {
-  if (!apiKey || !currentContext().uid || !params.lyrics.trim()) return [];
-  return synthesizeVocalSectionsRemote({ audioAi, ...params });
 }
 
 // State API
@@ -3005,29 +2992,17 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
         id: "synthesizing",
         label: "Rendering audio",
         detail:
-          !instrumental && signedIn && formattedLyrics
-            ? `Synthesizing singing vocals (${research.artistsStudied[0] || research.region}) & stereo ${score.style} band...`
+          !instrumental && formattedLyrics
+            ? "Playing the music. Instant has no singer: choose Free singer to hear the words sung..."
             : `Synthesizing multi-track stereo ${score.style} arrangement...`,
         status: "active",
       });
 
-      const vocalClips =
-        !instrumental && signedIn && formattedLyrics
-          ? await synthesizeVocalSections({
-              lyrics: formattedLyrics,
-              stylePrompt: stylePrompt || description,
-              vocalGender,
-              voicePersona,
-              culturalResearch: research,
-            })
-          : [];
-
+      // Instant makes the music only. It used to lay a talking voice over it, which sounded like reading, not singing.
       const maxSec = parsedDuration.secondsTotal;
       const { buffer: audioBuffer, durationSec } = await renderScoreInWorker(score, {
         maxDurationSec: maxSec,
         instrumental,
-        vocalClips: vocalClips.length > 0 ? vocalClips : undefined,
-        choirMode: vocalGender === "choir" || research.vocalGender === "choir",
       });
 
       sendEvent("step", {
@@ -3068,7 +3043,7 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
         excludeStyles,
         lyrics: formattedLyrics,
         // Honest label: when the voice was not available, this song has music only.
-        instrumental: vocalClips.length === 0,
+        instrumental: true,
         vocalGender,
         model: "frost-synth",
         mimeType: "audio/wav",
@@ -3579,6 +3554,10 @@ Peace washing over everything we see
   };
 }
 
+/** How words must look for the singing engine to sing them well (from ACE-Step's songwriting guide). */
+const SINGABLE_WORDS =
+  "The words will be sung by a music engine. Use plain section tags alone on their own line: [Verse 1], [Chorus], [Verse 2], [Bridge], [Outro]. Put nothing else inside a tag. Each line is one breath: 6 to 10 syllables, and lines in the same place in each verse have nearly the same count, so they fit one tune. 16 to 24 lines in all, four lines in most parts. The chorus is short, easy to remember, and comes back with the same words. Choir answers go in (round brackets). No speaking parts, no stage directions, no slash marks. Real line breaks between lines and a blank line before each tag. The style line names the genre, 3 to 5 instruments that play all through, the lead singer's voice, the mood, and ends with the speed and key, for example '96 BPM, G major'. Nothing in the style may disagree with the words.";
+
 app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
   const topic = typeof req.body?.topic === "string" ? req.body.topic.trim().slice(0, 500) : "";
   const style = typeof req.body?.style === "string" ? req.body.style.trim().slice(0, 300) : "";
@@ -3594,7 +3573,7 @@ app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
       topic ? `Write an original, deeply evocative song about: ${topic}.` : "Write an original, inspiring song about hope rising through winter frost and quiet midnight resilience.",
       style ? `Musical style: ${style}.` : "Musical style: atmospheric modern gospel soul with rich harmonies.",
       mood ? `Mood: ${mood}.` : "",
-      "Format lyrics cleanly for an AI music generator using bracketed structural and vocal delivery metatags on their own lines, such as [Intro], [Verse 1], [Pre-Chorus], [Chorus | stacked harmonies], [Verse 2], [Bridge], [Outro]. Put every lyric line on its own line separated by actual newline characters (\\n), with a blank line before each [Section] tag. Do NOT use slash (/) separators between lines. Keep sections tight, poetic, rhythmic, and singable (roughly 22–38 lines total).",
+      SINGABLE_WORDS,
     ]
       .filter(Boolean)
       .join("\n");
@@ -3605,7 +3584,7 @@ app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
       timeoutMs: 15_000,
       input: prompt,
       system_instruction:
-        "You are an acclaimed songwriter and producer. Return strictly valid JSON with title, lyrics (with real newline characters separating lines and section tags), and stylePrompt tailored for modern AI vocal music generation.",
+        "You are an acclaimed gospel songwriter and producer. Every song tells one clear story with real pictures from life, not a string of praise words. Return strictly valid JSON with title, lyrics and stylePrompt.",
       response_format: {
         type: "text",
         mime_type: "application/json",
@@ -4050,44 +4029,72 @@ Return a JSON action plan using only valid values:
   }
 });
 
-// The AI helper: reads what the person typed and answers with a reply and actions for the screen.
+// The AI helper: reads the chat so far and answers with a reply and actions for the screen.
+registerHelperChatRoutes(app);
 app.post("/api/assistant", async (req: Request, res: Response) => {
-  const messages = (Array.isArray(req.body?.messages) ? req.body.messages : [])
-    .slice(-10)
-    .map((m: { from?: unknown; text?: unknown }) => ({
-      from: m?.from === "helper" ? "Helper" : "Person",
-      text: typeof m?.text === "string" ? m.text.slice(0, 5000) : "",
-    }))
-    .filter((m: { text: string }) => m.text);
-  if (!messages.length) {
+  const question = typeof req.body?.text === "string" ? req.body.text.trim().slice(0, 5000) : "";
+  if (!question) {
     res.status(400).json({ error: "Type what you want first." });
     return;
   }
   if (!requireApiKey(res)) return;
-  const songs = readState().tracks.slice(0, 20);
-  const now = req.body?.now && typeof req.body.now === "object" ? JSON.stringify(req.body.now).slice(0, 6000) : "{}";
+  const pid = pidOf(currentContext().userKey);
+  const state = readState();
+  const songs = state.tracks.slice(0, 40);
+  const now = req.body?.now && typeof req.body.now === "object" ? JSON.stringify(req.body.now).slice(0, 9000) : "{}";
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+  const send = (event: string, data: unknown) => void (res.writableEnded || res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+  send("step", { text: songs.length ? `Looking at this page and your ${songs.length === 40 ? "newest 40" : songs.length} song${songs.length === 1 ? "" : "s"}` : "Looking at this page" });
+  let shown = "";
+  let lines = 0;
   try {
-    const answer = await askAi(ai, {
-      job: "helper",
-      thinking: "low",
-      timeoutMs: 25_000,
-      system_instruction: helperInstruction(),
-      input: [
-        `The screen now (page and Create boxes): ${now}`,
-        `The person's newest songs: ${JSON.stringify(songs.map((t) => ({ id: t.id, title: t.title, style: t.stylePrompt.slice(0, 80) })))}`,
-        "Conversation:",
-        ...messages.map((m: { from: string; text: string }) => `${m.from}: ${m.text}`),
-      ].join("\n"),
-      response_format: { type: "text", mime_type: "application/json", schema: HELPER_SCHEMA },
-    });
-    const parsed = safeParseJson<{ reply?: string; actions?: unknown }>(answer.output_text?.trim() || "{}", {});
-    const actions = cleanActions(parsed.actions, new Set(songs.map((t) => t.id)));
+    const before = (await chatMessages(pid, req.body?.chatId)).slice(-20);
+    send("step", { text: before.length ? "Reading our chat and thinking" : "Thinking" });
+    const raw = await streamAi(
+      ai,
+      {
+        job: "helper",
+        thinking: "low",
+        timeoutMs: 40_000,
+        headStartMs: 1500,
+        system_instruction: helperInstruction(),
+        input: [
+          `The screen now (page, Create boxes, open song, playing song): ${now}`,
+          `The person's newest songs: ${JSON.stringify(songs.map((t) => ({ id: t.id, title: t.title, style: t.stylePrompt.slice(0, 80), liked: t.liked, shared: Boolean(t.isPublic), workspaceId: t.workspaceId })))}`,
+          `Workspaces: ${JSON.stringify(state.workspaces.map((w) => ({ id: w.id, name: w.name })))}`,
+          "Conversation:",
+          ...before.flatMap((m, i) => [
+            `${m.from === "helper" ? "Helper" : "Person"}: ${m.text.slice(0, i < before.length - 6 ? 600 : 3000)}`,
+            ...(m.done?.length ? [`App did: ${m.done.join("; ")}`] : []),
+          ]),
+          `Person: ${question}`,
+        ].join("\n"),
+        response_format: { type: "text", mime_type: "application/json", schema: HELPER_SCHEMA },
+      },
+      (soFar) => {
+        const reply = partialText(soFar, "reply").slice(0, 4000);
+        if (reply !== shown) send("reply", { text: (shown = reply) });
+        const words = partialText(soFar, "lyrics").split("\n").filter((l) => l.trim() && !/^\s*\[/.test(l));
+        if (words.length > lines) {
+          lines = words.length;
+          send("step", { id: "words", text: `Writing the words: ${lines} line${lines === 1 ? "" : "s"}`, detail: words[lines - 2] || "" });
+        }
+      }
+    );
+    const parsed = safeParseJson<{ reply?: string; actions?: unknown; suggestions?: unknown }>(raw.trim() || "{}", {});
+    const actions = cleanActions(parsed.actions, new Set(songs.map((t) => t.id)), new Set(state.workspaces.map((w) => w.id)));
     if (!parsed.reply && !actions.length) throw new Error("empty answer");
-    res.json({ reply: (parsed.reply || "Okay.").slice(0, 1500), actions });
+    const reply = (parsed.reply || "Okay.").slice(0, 4000);
+    const chat = await keepExchange(pid, req.body?.chatId, question, reply);
+    send("done", { reply, actions, suggestions: cleanSuggestions(parsed.suggestions), chat });
   } catch (err) {
     console.warn("Helper failed:", err instanceof Error ? err.message : err);
-    res.status(503).json({ error: "The helper is busy right now. Please try again in a minute." });
+    send("error", { error: "The helper is busy right now. Please try again in a minute." });
   }
+  res.end();
 });
 
 // A picture idea that shows what the song is about. The picture itself is drawn from the person's browser.
@@ -4462,7 +4469,9 @@ app.post(
         res.status(503).json({ error: "New song generations are temporarily paused for maintenance." });
         return;
       }
-      if (!stateCheck.billing.isAdmin && stateCheck.billing.creditsRemaining <= 0) {
+      // The free singer sings the "AI Ear" song in the person's browser and uses no credit.
+      const freeSinger = req.body?.voiceUsage !== "blend-recording" && !/^lyria/.test(String(req.body?.model));
+      if (!freeSinger && !stateCheck.billing.isAdmin && stateCheck.billing.creditsRemaining <= 0) {
         res.status(402).json({
           error: `You've used today's ${stateCheck.settings.dailyFreeCredits} free generations. Credits refresh daily at midnight UTC.`,
         });
@@ -4712,6 +4721,22 @@ app.post(
         "Voice Inspired Song"
       );
 
+      // The free singer runs in the person's browser, so send back what the AI heard and wrote for it to sing.
+      if (voiceUsage === "ai-ear" && requestedModel === "frost-synth") {
+        if (!effectiveLyrics) {
+          res.status(503).json({ error: "The AI could not hear the words this time. Type the words, or try again in a minute." });
+          return;
+        }
+        const bpm = extractBpmHint(effectiveStyleText) || earAnalysis?.detectedBpm;
+        const style = [
+          effectiveStyleText,
+          bpm && !/bpm/i.test(effectiveStyleText) ? `${Math.round(bpm)} BPM` : "",
+          earAnalysis?.detectedKey && !/\b(major|minor)\b/i.test(effectiveStyleText) ? earAnalysis.detectedKey : "",
+        ].filter(Boolean).join(", ");
+        res.json({ plan: { title: effectiveTitle, lyrics: effectiveLyrics, stylePrompt: style, vocalGender: resolvedVocalGender } });
+        return;
+      }
+
       const coverPromise =
         shouldGenerateCover && apiKey
           ? generateCoverArt(effectiveTitle, `${research.region} ${effectiveStyleText}`).catch(() => null)
@@ -4822,23 +4847,10 @@ app.post(
         .replace(/\n{3,}/g, "\n\n")
         .trim();
 
-      const vocalClips =
-        voiceUsage === "ai-ear" && formattedLyrics
-          ? await synthesizeVocalSections({
-              lyrics: formattedLyrics,
-              stylePrompt: effectiveStyleText,
-              vocalGender: resolvedVocalGender,
-              voicePersona: resolvedVoicePersona,
-              culturalResearch: research,
-              voiceDeliveryHint: earAnalysis?.deliveryProfile,
-            })
-          : [];
-
       const { buffer: audioBuffer, durationSec } = await renderScoreInWorker(score, {
         maxDurationSec: parsedDuration.secondsTotal,
         instrumental: false,
-        vocalClips: voiceUsage === "ai-ear" ? vocalClips : undefined,
-        userVoiceWav: voiceUsage === "blend-recording" ? file.buffer : undefined,
+        userVoiceWav: file.buffer,
         choirMode: resolvedVocalGender === "choir" || research.vocalGender === "choir",
       });
 

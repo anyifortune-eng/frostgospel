@@ -6,11 +6,12 @@
 // These pages belong to other people and can change or close: keep more than one in each list.
 import type { Client as GradioClient } from "@gradio/client";
 import { hfToken } from "./hfSignIn.ts";
+import { planSong } from "./singPlan.ts";
 
 export class FreeLimitError extends Error {
   constructor(readonly wait: string) {
     super(
-      `Today's free singing time is finished.${wait ? ` More in about ${wait}.` : ""} You can still make instant music now (1 credit).`
+      `Today's free singing time is finished.${wait ? ` More in about ${wait}.` : ""} You can still make instant music without singing now (1 credit).`
     );
   }
 }
@@ -67,14 +68,9 @@ export interface FreeSongRequest {
   style: string;
   lyrics: string;
   seconds: number;
+  /** The person left the length to us: give every line enough time. */
+  auto?: boolean;
   instrumental: boolean;
-}
-
-/** ACE-Step reads up to 512 letters of style and 4096 of lyrics. */
-export function songInput(r: FreeSongRequest, vocal: string): { style: string; lyrics: string } {
-  const voice = r.instrumental ? "instrumental, no vocals" : { female: "female lead singer", male: "male lead singer", choir: "full gospel choir singing" }[vocal] || "";
-  const style = [voice, r.style.replace(/\s+/g, " ").trim()].filter(Boolean).join(", ");
-  return { style: style.slice(0, 510), lyrics: r.instrumental ? "[Instrumental]" : r.lyrics.trim().slice(0, 4000) };
 }
 
 async function fetchAudioBytes(url: string): Promise<ArrayBuffer> {
@@ -92,35 +88,39 @@ async function fetchAudioBytes(url: string): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
-export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: Status): Promise<{ mp3: Blob; durationSec: number }> {
-  const { style, lyrics } = songInput(r, vocal);
-  const clampedSec = Math.max(15, Math.min(240, Math.round(r.seconds || 90)));
-  const engines: Array<() => Promise<unknown>> = [
-    () =>
-      ask(
-        "victor/ace-step-jam",
-        "/generate",
-        { prompt: style, lyrics, audio_duration: clampedSec, infer_step: 10 },
-        240_000,
-        onStatus
-      ),
-    () =>
-      ask(
-        "ACE-Music/Ace-Step-v1.5",
-        "/generation_wrapper",
-        { simple_query_input: "", param_4: style, param_5: lyrics, param_14: null, param_15: clampedSec, param_16: 1, param_17: null, param_18: "", param_30: "mp3", param_47: null },
-        300_000,
-        onStatus
-      ),
-    () =>
-      ask(
-        "ACE-Music/ACE-Step",
-        "/__call__",
-        { audio_duration: clampedSec, prompt: style, lyrics, infer_step: 40, guidance_scale: 15, manual_seeds: null },
-        300_000,
-        onStatus
-      ),
-  ];
+export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: Status): Promise<{ mp3: Blob; durationSec: number; note: string; sung: string }> {
+  const plan = planSong(r, vocal);
+  const { caption, lyrics, seconds } = plan;
+  // The official page plans the tune, speed and key before it sings, so voice and band agree better. It needs 180
+  // seconds of free time: a connected account has 300 a day, a visitor only 120 (Hugging Face docs, 28 Dec 2026).
+  const official = () =>
+    ask(
+      "ACE-Music/Ace-Step-v1.5",
+      "/generation_wrapper",
+      {
+        simple_query_input: "",
+        param_4: caption,
+        param_5: lyrics,
+        param_6: plan.bpm,
+        param_7: plan.key,
+        param_9: plan.language,
+        param_14: null,
+        param_15: seconds,
+        param_16: 1,
+        param_17: null,
+        param_18: "",
+        param_27: 3,
+        param_30: "mp3",
+        param_32: true,
+        param_47: null,
+      },
+      300_000,
+      onStatus
+    );
+  // Same singer without the planning step. It needs 120 seconds, so visitors can use it once a day.
+  const jam = () => ask("victor/ace-step-jam", "/generate", { prompt: caption, lyrics, audio_duration: seconds, infer_step: 12 }, 240_000, onStatus);
+  const old = () => ask("ACE-Music/ACE-Step", "/__call__", { audio_duration: seconds, prompt: caption, lyrics, infer_step: 40, guidance_scale: 15, manual_seeds: null }, 300_000, onStatus);
+  const engines: Array<() => Promise<unknown>> = hfToken() ? [official, jam, old] : [jam, official, old];
   let wait: string | null = null;
   for (const engine of engines) {
     try {
@@ -132,9 +132,9 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
       const head = new Uint8Array(data, 0, 4);
       // "RIFF" is the start of a WAV file; MP3 engines already return MP3.
       if (head[0] !== 0x52) {
-        return { mp3: new Blob([data], { type: "audio/mpeg" }), durationSec: await soundLength(data, clampedSec) };
+        return { mp3: new Blob([data], { type: "audio/mpeg" }), durationSec: await soundLength(data, seconds), note: plan.note, sung: lyrics };
       }
-      return await wavToMp3(data);
+      return { ...(await wavToMp3(data)), note: plan.note, sung: lyrics };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn("Free singer:", message);

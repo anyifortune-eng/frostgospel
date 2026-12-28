@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { GoogleGenAI } from "@google/genai";
-import { askAi, BACKUP_MODEL, MAIN_MODEL } from "./ai.ts";
+import { askAi, BACKUP_MODEL, MAIN_MODEL, streamAi } from "./ai.ts";
 
 type Call = { model: string; generation_config?: { thinking_level?: string }; store?: boolean };
-const calls: Array<{ params: Call; options: { timeout?: number; maxRetries?: number } }> = [];
+const calls: Array<{ params: Call; options: { signal?: AbortSignal; maxRetries?: number } }> = [];
 let behave: (model: string) => unknown = () => ({ output_text: "ok" });
 const ai = {
   interactions: {
-    create: async (params: Call, options: { timeout?: number; maxRetries?: number }) => {
+    create: async (params: Call, options: { signal?: AbortSignal; maxRetries?: number }) => {
       calls.push({ params, options });
       const out = behave(params.model);
       if (out instanceof Error) throw out;
@@ -30,13 +30,35 @@ async function main() {
   await ask();
   assert.deepEqual(used(), [MAIN_MODEL]);
   assert.equal(calls[0].params.generation_config?.thinking_level, "minimal", "never left on the slow default");
-  assert.deepEqual(calls[0].options, { timeout: 1234, maxRetries: 0 }, "time limit, no silent retries");
+  assert.ok(calls[0].options.signal && calls[0].options.maxRetries === 0, "time limit, no silent retries");
   assert.equal(calls[0].params.store, false);
 
   behave = (m) => (m === MAIN_MODEL ? fail(503) : { output_text: "ok" });
   await ask();
   assert.deepEqual(used(), [MAIN_MODEL, BACKUP_MODEL], "backup used at once");
   assert.equal(calls[1].params.generation_config, undefined);
+
+  // The race: a slow main model is joined by the second one, which wins, and the main one is stopped.
+  const later = (ms: number, value: unknown) => new Promise((done) => setTimeout(() => done(value), ms));
+  behave = (m) => (m === MAIN_MODEL ? later(400, { output_text: "slow" }) : later(20, { output_text: "quick" }));
+  calls.length = 0;
+  const won = await askAi(ai, { job: "test", thinking: "low", timeoutMs: 2000, headStartMs: 50, input: "hi" });
+  assert.equal(won.output_text, "quick", "the first good answer wins");
+  assert.ok(calls[0].options.signal!.aborted, "the slow one is stopped");
+  behave = () => later(20, { output_text: "ok" });
+  calls.length = 0;
+  await askAi(ai, { job: "test", thinking: "low", timeoutMs: 2000, headStartMs: 100, input: "hi" });
+  assert.deepEqual(used(), [MAIN_MODEL], "a quick main model runs alone, so the free amount is not used twice");
+
+  const words = async function* (list: string[], breakOff = false) {
+    for (const text of list) yield { event_type: "step.delta", delta: { type: "text", text } };
+    if (breakOff) throw new Error("cut");
+  };
+  const heard: string[] = [];
+  let first = true;
+  behave = () => (first ? ((first = false), words(["Ha", "l"], true)) : words(["Hello", " there"]));
+  assert.equal(await streamAi(ai, { job: "test", thinking: "low", timeoutMs: 2000, input: "hi" }, (t) => heard.push(t)), "Hello there");
+  assert.deepEqual(heard, ["Ha", "Hal", "", "Hello", "Hello there"], "words come as they are written; a broken answer starts again");
 
   let tries = 0;
   behave = () => (++tries < 3 ? fail(503) : { output_text: "ok" });

@@ -89,6 +89,9 @@ interface StudioViewProps {
   libraryTracks: Track[];
   initialTrackToLoad: Track | null;
   onInitialTrackConsumed: () => void;
+  /** One instruction from the AI helper for the Studio producer. */
+  command?: string | null;
+  onCommandTaken?: () => void;
   initialBlueprint?: ExploreTemplate | null;
   onInitialBlueprintConsumed?: () => void;
   onTrackSaved?: (track: Track) => void;
@@ -226,6 +229,8 @@ export function StudioView({
   libraryTracks,
   initialTrackToLoad,
   onInitialTrackConsumed,
+  command,
+  onCommandTaken,
   initialBlueprint,
   onInitialBlueprintConsumed,
   onTrackSaved,
@@ -1631,6 +1636,13 @@ export function StudioView({
     onInitialBlueprintConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialBlueprint]);
+
+  useEffect(() => {
+    if (!command || commandBusy) return;
+    void runStudioInstruction(command);
+    onCommandTaken?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [command, commandBusy]);
 
   const handleAutoBalance = async () => {
     if (tracks.length === 0) {

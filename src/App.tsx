@@ -30,6 +30,7 @@ import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
 import { ADD_TO_CLAUDE_URL } from "./lib/claudeLink";
 import { connectHf, disconnectHf, finishHf, hfToken } from "./lib/hfSignIn";
 import type { HelperAction } from "../server/assistant";
+import type { HelperOutcome } from "./components/HelperChat";
 import type { SharedSong } from "../server/claudeConnector";
 import { Mic2 } from "lucide-react";
 import { EMPTY_PUBLIC_LINKS, fetchPublicLinks, type PublicLinks } from "./lib/publicLinks";
@@ -217,6 +218,13 @@ export default function App() {
   const [lyriaOff, setLyriaOff] = useState(false);
   const [saveWarning, setSaveWarning] = useState("");
   const [showHelper, setShowHelper] = useState(false);
+  /** Once opened, the helper stays loaded so an answer is never lost when the chat is closed. */
+  const [helperLoaded, setHelperLoaded] = useState(false);
+  const [helperAtSide, setHelperAtSide] = useState(false);
+  const [studioCommand, setStudioCommand] = useState<string | null>(null);
+  useEffect(() => {
+    if (showHelper) setHelperLoaded(true);
+  }, [showHelper]);
   const [hfOn, setHfOn] = useState(() => hfToken() !== null);
   const [publicLinks, setPublicLinks] = useState<PublicLinks>(EMPTY_PUBLIC_LINKS);
   const [showDonateModal, setShowDonateModal] = useState(false);
@@ -675,7 +683,7 @@ export default function App() {
       let song;
       try {
         song = await makeFreeSong(
-          { style: stylePrompt, lyrics, seconds: Math.min(FREE_MAX_DURATION_SEC, target.isAuto ? 120 : target.totalSec), instrumental: c.instrumental },
+          { style: stylePrompt, lyrics, seconds: Math.min(FREE_MAX_DURATION_SEC, target.totalSec), auto: target.isAuto, instrumental: c.instrumental },
           c.vocalGender,
           (text) => step("singing", "Singing and playing", text || "The free engine is making your song, often under a minute", "active")
         );
@@ -683,7 +691,7 @@ export default function App() {
         setErrorCode(err instanceof FreeLimitError ? "SINGER_LIMIT" : "SINGER_BUSY");
         throw err;
       }
-      step("singing", "Singing and playing", "Ready", "done");
+      step("singing", "Singing and playing", song.note || "Ready", "done");
       step("saving", "Finishing", "Saving to your Library", "active");
       const form = new FormData();
       form.append("audio", song.mp3, "song.mp3");
@@ -692,7 +700,8 @@ export default function App() {
         durationSec: String(song.durationSec),
         stylePrompt,
         prompt: simple ? idea : stylePrompt,
-        lyrics: c.instrumental ? "" : lyrics,
+        // When a short song sings only some of the words, keep the words that are really sung.
+        lyrics: c.instrumental ? "" : song.note ? song.sung : lyrics,
         excludeStyles: c.excludeStyles,
         instrumental: String(c.instrumental),
         vocalGender: c.vocalGender,
@@ -996,11 +1005,18 @@ export default function App() {
         method: "POST",
         body: form,
       });
-      const data = await readJsonResponse<Track & { error?: string; code?: string }>(res);
+      const data = await readJsonResponse<Track & { error?: string; code?: string; plan?: Partial<ComposerState> }>(res);
       if (!res.ok) {
         if (data.code) setErrorCode(data.code);
         else if (res.status === 429) setErrorCode("QUOTA_EXHAUSTED");
         throw new Error(data.error || "Failed to generate song from your voice.");
+      }
+      if (data.plan) {
+        // The AI has heard the voice and written the song. The free singer now sings it.
+        const next: ComposerState = { ...composer, ...data.plan, mode: "custom", instrumental: false, model: "ace-step" };
+        setComposer(next);
+        await runFreeSinger(next);
+        return;
       }
       const created = data as Track;
       setTracks((prev) => [created, ...prev]);
@@ -1065,16 +1081,38 @@ export default function App() {
     }
   };
 
-  /** Carries out what the AI helper chose. Only these few safe things are possible. */
-  const runHelperActions = (actions: HelperAction[]): string[] => {
+  /**
+   * Carries out what the AI helper chose, from the short list in server/assistant.ts. Small steps happen at once and
+   * can be undone. Deleting a song or showing it to everybody waits for the person's own press.
+   */
+  const runHelperActions = (actions: HelperAction[]): HelperOutcome => {
     const done: string[] = [];
+    const confirm: HelperOutcome["confirm"] = [];
+    const undos: Array<() => void> = [];
+    const before = composer;
     let next = composer;
+    let moved = false;
+    // All changes to one song go in one request. Two at the same time can overwrite each other.
+    const changes = new Map<string, Partial<Track>>();
+    const old = new Map<string, Partial<Track>>();
+    const change = (song: Track, to: Partial<Track>, from?: Partial<Track>) => {
+      changes.set(song.id, { ...changes.get(song.id), ...to });
+      if (from) old.set(song.id, { ...old.get(song.id), ...from });
+    };
+    const go = (page: NavTab) => {
+      setNav(page);
+      moved = true;
+    };
     for (const a of actions) {
-      const song = "songId" in a ? tracks.find((t) => t.id === a.songId) : undefined;
       if (a.type === "open_page") {
-        setNav(a.page);
-        done.push(`Opened ${a.page.charAt(0).toUpperCase() + a.page.slice(1)}`);
+        if (a.page === "teach") setShowTeach(true);
+        else if (a.page === "donate") setShowDonateModal(true);
+        else if (a.page === "credits") setShowBillingModal(true);
+        else go(a.page);
+        moved = true;
+        done.push(`Opened ${{ teach: "Teach our AI", donate: "Support", credits: "Plans and credits" }[a.page as string] || a.page.charAt(0).toUpperCase() + a.page.slice(1)}`);
       } else if (a.type === "fill_song") {
+        const engine = a.engine ? ({ free_singer: "ace-step", instant: "frost-synth", lyria: "lyria-4" } as const)[a.engine] : next.model;
         next = {
           ...next,
           mode: "custom",
@@ -1085,34 +1123,97 @@ export default function App() {
           vocalGender: a.singer ?? next.vocalGender,
           instrumental: a.instrumental ?? next.instrumental,
           durationTarget: a.seconds ? `${a.seconds} seconds` : next.durationTarget,
+          model: engine,
+          outputFormat: engine === "frost-synth" ? "wav" : engine === "ace-step" ? "mp3" : next.outputFormat,
         };
         setComposer(next);
-        setNav("create");
+        undos.push(() => setComposer(before));
+        go("create");
         done.push("Filled in the Create page");
       } else if (a.type === "make_song") {
-        setNav("create");
+        go("create");
         if (isGenerating) done.push("Another song is still being made, so this one has not started");
         else {
           void runStreamGeneration(undefined, next);
           done.push("Started making the song");
         }
-      } else if (song && a.type === "make_cover") {
-        void handleRegenerateCover(song);
-        done.push(`Drawing a new cover for "${song.title}"`);
-      } else if (song) {
-        setNav("library");
-        setSelectedTrackId(song.id);
-        if (a.type === "play_song") handlePlay(song);
-        done.push(a.type === "play_song" ? `Playing "${song.title}"` : `Opened "${song.title}"`);
+      } else if (a.type === "player") {
+        if (a.do === "pause") setIsPlaying(false);
+        else if (!tracks.length || (a.do === "resume" && !activeTrack)) {
+          done.push("There is no song to play yet");
+          continue;
+        } else if (a.do === "resume") setIsPlaying(true);
+        else if (a.do === "next") handleNext();
+        else handlePrev();
+        done.push({ pause: "Paused the music", resume: "Playing again", next: "Went to the next song", previous: "Went back" }[a.do]);
+      } else if (a.type === "studio_do") {
+        setStudioCommand(a.instruction);
+        setIsPlaying(false);
+        go("studio");
+        done.push(`Told the Studio: ${a.instruction}`);
+      } else if (a.type === "create_workspace") {
+        void handleCreateWorkspace(a.name);
+        done.push(`Made the workspace "${a.name}"`);
+      } else {
+        const song = tracks.find((t) => t.id === a.songId);
+        if (!song) {
+          done.push("That song is not in your Library any more");
+          continue;
+        }
+        const name = `"${song.title}"`;
+        if (a.type === "delete_song")
+          confirm.push({ question: `Delete ${name}? It cannot be brought back.`, button: "Delete the song", danger: true, run: async () => ((await handleDeleteTrack(song)) ? `Deleted ${name}` : `${name} could not be deleted. Please try again`) });
+        else if (a.type === "share_song") {
+          if (song.isPublic) done.push(`${name} is already in the Community`);
+          else confirm.push({ question: `Put ${name} in the Community? Everybody can then hear it.`, button: "Share the song", run: async () => ((await handleTogglePublic(song)) ? `${name} is now in the Community` : `${name} could not be shared. Please try again`) });
+        } else if (a.type === "unshare_song") {
+          if (song.isPublic) void handleTogglePublic(song);
+          done.push(song.isPublic ? `Making ${name} private again` : `${name} is already private`);
+        } else if (a.type === "rename_song") {
+          change(song, { title: a.title }, { title: song.title });
+          done.push(`Renamed ${name} to "${a.title}"`);
+        } else if (a.type === "like_song" || a.type === "pin_song") {
+          change(song, a.type === "like_song" ? { liked: a.on } : { pinned: a.on });
+          done.push(`${a.type === "like_song" ? (a.on ? "Liked" : "Took the like off") : a.on ? "Pinned" : "Unpinned"} ${name}`);
+        } else if (a.type === "move_song") {
+          change(song, { workspaceId: a.workspaceId }, { workspaceId: song.workspaceId });
+          done.push(`Moved ${name} to ${wsMap.get(a.workspaceId) || "the workspace"}`);
+        } else if (a.type === "make_cover") {
+          void handleRegenerateCover(song);
+          done.push(`Drawing a new cover for ${name}`);
+        } else if (a.type === "download_song") {
+          void handleDownloadTrack(song);
+          done.push(`Downloading ${name}`);
+        } else if (a.type === "reuse_song") {
+          next = { ...next, mode: "custom", title: song.title, stylePrompt: song.stylePrompt, excludeStyles: song.excludeStyles, lyrics: song.lyrics, instrumental: song.instrumental && !song.lyrics, vocalGender: song.vocalGender };
+          setComposer(next);
+          undos.push(() => setComposer(before));
+          go("create");
+          done.push(`Put the words and style of ${name} in the Create page`);
+        } else if (a.type === "open_in_studio") {
+          handleOpenInStudio(song);
+          moved = true;
+          done.push(`Opened ${name} in the Studio`);
+        } else {
+          go("library");
+          setSelectedTrackId(song.id);
+          if (a.type === "play_song") {
+            setActiveTrackId(song.id);
+            setIsPlaying(true);
+          }
+          done.push(a.type === "play_song" ? `Playing ${name}` : `Opened ${name}`);
+        }
       }
     }
-    return done;
+    changes.forEach((to, id) => void patchTrack(id, to));
+    if (old.size) undos.push(() => old.forEach((from, id) => void patchTrack(id, from)));
+    return { done, confirm, moved, ...(undos.length ? { undo: () => undos.forEach((u) => u()) } : {}) };
   };
 
-  const handleTogglePublic = async (track: Track) => {
+  const handleTogglePublic = async (track: Track): Promise<boolean> => {
     if (!authUser) {
       setShowAuthModal(true);
-      return;
+      return false;
     }
     const publish = !track.isPublic;
     try {
@@ -1129,8 +1230,10 @@ export default function App() {
       if (!res.ok) throw new Error(data.error || "Could not update sharing.");
       setTracks((prev) => prev.map((t) => (t.id === track.id ? { ...t, isPublic: publish } : t)));
       showToast(publish ? `"${track.title}" is now in the Community.` : `"${track.title}" is private again.`);
+      return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not update sharing.", "err");
+      return false;
     }
   };
 
@@ -1156,7 +1259,7 @@ export default function App() {
     }
   };
 
-  const handleDeleteTrack = async (track: Track) => {
+  const handleDeleteTrack = async (track: Track): Promise<boolean> => {
     setTracks((prev) => prev.filter((t) => t.id !== track.id));
     if (activeTrackId === track.id) {
       setActiveTrackId(null);
@@ -1175,8 +1278,9 @@ export default function App() {
       } else {
         showToast(`Deleted "${track.title}".`);
       }
+      return res.ok;
     } catch {
-      // ignore offline cleanup
+      return false;
     }
   };
 
@@ -1467,7 +1571,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0A0D12] text-[#E6ECF5]">
+    <div className={`h-screen w-screen overflow-hidden flex flex-col bg-[#0A0D12] text-[#E6ECF5] ${showHelper && helperAtSide ? "lg:pr-[400px]" : ""}`}>
       {/* Hidden shared HTML5 Audio Element */}
       <audio ref={audioRef} preload="metadata" className="hidden" />
 
@@ -2319,6 +2423,8 @@ export default function App() {
                 libraryTracks={tracks}
                 initialTrackToLoad={studioTrackToLoad}
                 onInitialTrackConsumed={() => setStudioTrackToLoad(null)}
+                command={studioCommand}
+                onCommandTaken={() => setStudioCommand(null)}
                 initialBlueprint={studioBlueprintToLoad}
                 onInitialBlueprintConsumed={() => setStudioBlueprintToLoad(null)}
                 onTrackSaved={(saved) => setTracks((prev) => [saved, ...prev])}
@@ -2542,12 +2648,17 @@ export default function App() {
         })}
       </nav>
 
-      {showHelper && (
+      {helperLoaded && (
         <Suspense fallback={null}>
           <HelperChat
+            key={authUser?.uid || "guest"}
+            open={showHelper}
             signedIn={Boolean(authUser)}
             onSignIn={() => setShowAuthModal(true)}
             onClose={() => setShowHelper(false)}
+            side={helperAtSide}
+            onSide={setHelperAtSide}
+            job={{ active: isGenerating, steps: generationSteps.map((g) => ({ ...g, detail: g.detail || "" })), elapsedSec, error }}
             getNow={() => ({
               page: nav,
               makingASong: isGenerating,
@@ -2558,6 +2669,9 @@ export default function App() {
               instrumental: composer.instrumental,
               length: composer.durationTarget,
               engine: composer.model,
+              openSong: selectedTrack && { id: selectedTrack.id, title: selectedTrack.title, style: selectedTrack.stylePrompt, lyrics: selectedTrack.lyrics.slice(0, 2500) },
+              playing: isPlaying && activeTrack ? { id: activeTrack.id, title: activeTrack.title } : null,
+              creditsLeft: billing.creditsRemaining,
             })}
             onActions={runHelperActions}
           />
@@ -2586,12 +2700,14 @@ export default function App() {
         </Suspense>
       )}
 
-      <LaunchReminder
-        ready={tracks.length > 0}
-        paymentsOpen={billing.paymentsOpen !== false}
-        daysLeft={billing.daysUntilPayments}
-        onSeeDetails={() => setShowBillingModal(true)}
-      />
+      {!showHelper && (
+        <LaunchReminder
+          ready={tracks.length > 0}
+          paymentsOpen={billing.paymentsOpen !== false}
+          daysLeft={billing.daysUntilPayments}
+          onSeeDetails={() => setShowBillingModal(true)}
+        />
+      )}
 
       {showTeach && (
         <Suspense fallback={null}>
