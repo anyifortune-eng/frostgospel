@@ -16,42 +16,32 @@ import {
   Search,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdminPanel } from "./components/AdminPanel";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AuthModal } from "./components/AuthModal";
-import { CommunityView } from "./components/CommunityView";
 import { usePwaInstall } from "./lib/pwa";
 import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
-import { HelperChat, HelperIcon } from "./components/HelperChat";
 import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
 import { ADD_TO_CLAUDE_URL } from "./lib/claudeLink";
 import { connectHf, disconnectHf, finishHf, hfToken } from "./lib/hfSignIn";
 import type { HelperAction } from "../server/assistant";
 import type { SharedSong } from "../server/claudeConnector";
-import { BillingModal } from "./components/BillingModal";
-import { DonateModal } from "./components/DonateModal";
 import { Mic2 } from "lucide-react";
-import { TeachAiModal } from "./components/TeachAiModal";
 import { EMPTY_PUBLIC_LINKS, fetchPublicLinks, type PublicLinks } from "./lib/publicLinks";
 import { LaunchReminder } from "./components/LaunchReminder";
 import { ProComingSoon } from "./components/ProComingSoon";
 import { CreatePanel, type ComposerState } from "./components/CreatePanel";
-import { ExploreView } from "./components/ExploreView";
 import { GoogleLogo } from "./components/GoogleLogo";
 import { LandingPage } from "./components/LandingPage";
 import { LibraryView } from "./components/LibraryView";
 import { LoadScreen } from "./components/LoadScreen";
-import { StudioView } from "./components/StudioView";
 import { TrackCard } from "./components/TrackCard";
-import { TrackInspector } from "./components/TrackInspector";
 import { WaveformPlayer } from "./components/WaveformPlayer";
-import { WelcomeFlow } from "./components/WelcomeFlow";
-import { WorkspacesView } from "./components/WorkspacesView";
 import { EXPLORE_TEMPLATES } from "./data/presets";
 import { readJsonResponse } from "./lib/safeJson";
 import {
@@ -77,6 +67,29 @@ import type {
   Track,
   Workspace,
 } from "./types";
+
+// Screens that are only needed after sign-in load as separate files, so the first page opens fast.
+const AdminPanel = lazy(() => import("./components/AdminPanel").then((m) => ({ default: m.AdminPanel })));
+const BillingModal = lazy(() => import("./components/BillingModal").then((m) => ({ default: m.BillingModal })));
+const CommunityView = lazy(() => import("./components/CommunityView").then((m) => ({ default: m.CommunityView })));
+const DonateModal = lazy(() => import("./components/DonateModal").then((m) => ({ default: m.DonateModal })));
+const ExploreView = lazy(() => import("./components/ExploreView").then((m) => ({ default: m.ExploreView })));
+const HelperChat = lazy(() => import("./components/HelperChat").then((m) => ({ default: m.HelperChat })));
+const StudioView = lazy(() => import("./components/StudioView").then((m) => ({ default: m.StudioView })));
+const TrackInspector = lazy(() => import("./components/TrackInspector").then((m) => ({ default: m.TrackInspector })));
+const TeachAiModal = lazy(() => import("./components/TeachAiModal").then((m) => ({ default: m.TeachAiModal })));
+const WelcomeFlow = lazy(() => import("./components/WelcomeFlow").then((m) => ({ default: m.WelcomeFlow })));
+const WorkspacesView = lazy(() => import("./components/WorkspacesView").then((m) => ({ default: m.WorkspacesView })));
+const HelperIcon = Sparkles;
+
+function ScreenLoading() {
+  return (
+    <div className="flex-1 flex items-center justify-center py-16 text-[#94A3B8]" role="status" aria-live="polite">
+      <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+      <span className="sr-only">Loading</span>
+    </div>
+  );
+}
 
 const INITIAL_COMPOSER: ComposerState = {
   // Like Suno: new users start with one simple "describe your song" box.
@@ -149,7 +162,18 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [resendingVerify, setResendingVerify] = useState(false);
   const [loadingState, setLoadingState] = useState(true);
-  const [entryPhase, setEntryPhase] = useState<"boot" | "landing" | "auth" | "intent" | "app">("boot");
+  // Someone mid-visit (or arriving from a Claude link) waits on the short boot screen so they land back in the app.
+  // A first-time visitor sees the landing page immediately instead of a loading screen.
+  const [entryPhase, setEntryPhase] = useState<"boot" | "landing" | "auth" | "intent" | "app">(() => {
+    try {
+      if (typeof window === "undefined") return "boot";
+      const resumingVisit = window.sessionStorage.getItem("fg_entered") === "1";
+      const fromClaudeLink = new URLSearchParams(window.location.search).has("song");
+      return resumingVisit || fromClaudeLink ? "boot" : "landing";
+    } catch {
+      return "boot";
+    }
+  });
   const initialAuthEvaluatedRef = useRef(false);
   const pendingTemplateTargetRef = useRef<"create" | "studio" | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -365,7 +389,7 @@ export default function App() {
       if (!initialAuthEvaluatedRef.current) {
         initialAuthEvaluatedRef.current = true;
         setAuthReady(true);
-        setEntryPhase("landing");
+        setEntryPhase((prev) => (prev === "boot" ? "landing" : prev));
       }
     }, 1500);
 
@@ -379,7 +403,9 @@ export default function App() {
           typeof window !== "undefined" &&
           window.sessionStorage.getItem("fg_entered") === "1";
         // Someone who came from a Claude link and is not signed in goes straight to the sign-in page.
-        setEntryPhase(user && alreadyInSession ? "app" : !user && pendingTemplateTargetRef.current ? "auth" : "landing");
+        const decided = user && alreadyInSession ? "app" : !user && pendingTemplateTargetRef.current ? "auth" : "landing";
+        // Keep the screen they already moved to (for example the sign-in page) if they were quicker than Firebase.
+        setEntryPhase((prev) => (prev === "boot" || prev === "landing" ? decided : prev));
       }
       if (user) {
         void syncUserProfile(user).catch(() => {});
@@ -1418,21 +1444,23 @@ export default function App() {
   if (entryPhase === "auth" || entryPhase === "intent") {
     return (
       <>
-        <WelcomeFlow
-          authUser={authUser}
-          googleBusy={authBusy}
-          step={entryPhase}
-          onGoogleSignIn={handleSignInGoogle}
-          onEmailAuthSuccess={handleEmailAuthSuccess}
-          onBackToLanding={() => setEntryPhase("landing")}
-          onLaunchDestination={(tab) => {
-            if (typeof window !== "undefined") {
-              window.sessionStorage.setItem("fg_entered", "1");
-            }
-            setNav(tab);
-            setEntryPhase("app");
-          }}
-        />
+        <Suspense fallback={<LoadScreen visible label="Opening sign in..." />}>
+          <WelcomeFlow
+            authUser={authUser}
+            googleBusy={authBusy}
+            step={entryPhase}
+            onGoogleSignIn={handleSignInGoogle}
+            onEmailAuthSuccess={handleEmailAuthSuccess}
+            onBackToLanding={() => setEntryPhase("landing")}
+            onLaunchDestination={(tab) => {
+              if (typeof window !== "undefined") {
+                window.sessionStorage.setItem("fg_entered", "1");
+              }
+              setNav(tab);
+              setEntryPhase("app");
+            }}
+          />
+        </Suspense>
         {toastOverlay}
       </>
     );
@@ -2284,49 +2312,55 @@ export default function App() {
 
           {/* Persistent Multitrack Studio (kept mounted so unsaved tracks & recordings never vanish across tabs) */}
           <div className={nav === "studio" ? "flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col" : "hidden"}>
-            <StudioView
-              isActive={nav === "studio"}
-              workspaceId={composer.workspaceId}
-              libraryTracks={tracks}
-              initialTrackToLoad={studioTrackToLoad}
-              onInitialTrackConsumed={() => setStudioTrackToLoad(null)}
-              initialBlueprint={studioBlueprintToLoad}
-              onInitialBlueprintConsumed={() => setStudioBlueprintToLoad(null)}
-              onTrackSaved={(saved) => setTracks((prev) => [saved, ...prev])}
-              onToast={showToast}
-            />
+            <Suspense fallback={null}>
+              <StudioView
+                isActive={nav === "studio"}
+                workspaceId={composer.workspaceId}
+                libraryTracks={tracks}
+                initialTrackToLoad={studioTrackToLoad}
+                onInitialTrackConsumed={() => setStudioTrackToLoad(null)}
+                initialBlueprint={studioBlueprintToLoad}
+                onInitialBlueprintConsumed={() => setStudioBlueprintToLoad(null)}
+                onTrackSaved={(saved) => setTracks((prev) => [saved, ...prev])}
+                onToast={showToast}
+              />
+            </Suspense>
           </div>
 
           {nav === "explore" && (
             <div className="flex-1 overflow-y-auto">
-              <ExploreView
-                onUseTemplate={handleUseTemplate}
-                onStartInStudio={handleStartInStudio}
-              />
+              <Suspense fallback={<ScreenLoading />}>
+                <ExploreView
+                  onUseTemplate={handleUseTemplate}
+                  onStartInStudio={handleStartInStudio}
+                />
+              </Suspense>
             </div>
           )}
 
           {nav === "community" && (
             <div className="flex-1 overflow-y-auto">
-              <CommunityView
-                signedIn={Boolean(authUser)}
-                defaultName={authUser?.displayName || authUser?.email?.split("@")[0] || "Creator"}
-                myTracks={tracks}
-                onStartChallenge={(c) => {
-                  setComposer((prev) => ({
-                    ...prev,
-                    mode: "custom",
-                    title: c.theme,
-                    stylePrompt: c.stylePrompt,
-                    description: `${c.theme}: ${c.brief}`,
-                  }));
-                  setNav("create");
-                  showToast(`Loaded today's challenge: ${c.theme}.`);
-                }}
-                onShared={(id) => setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, isPublic: true } : t)))}
-                onRequireSignIn={() => setShowAuthModal(true)}
-                onToast={showToast}
-              />
+              <Suspense fallback={<ScreenLoading />}>
+                <CommunityView
+                  signedIn={Boolean(authUser)}
+                  defaultName={authUser?.displayName || authUser?.email?.split("@")[0] || "Creator"}
+                  myTracks={tracks}
+                  onStartChallenge={(c) => {
+                    setComposer((prev) => ({
+                      ...prev,
+                      mode: "custom",
+                      title: c.theme,
+                      stylePrompt: c.stylePrompt,
+                      description: `${c.theme}: ${c.brief}`,
+                    }));
+                    setNav("create");
+                    showToast(`Loaded today's challenge: ${c.theme}.`);
+                  }}
+                  onShared={(id) => setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, isPublic: true } : t)))}
+                  onRequireSignIn={() => setShowAuthModal(true)}
+                  onToast={showToast}
+                />
+              </Suspense>
             </div>
           )}
 
@@ -2355,56 +2389,60 @@ export default function App() {
 
           {nav === "workspaces" && (
             <div className="flex-1 overflow-y-auto">
-              <WorkspacesView
-                workspaces={workspaces}
-                tracks={tracks}
-                activeWorkspaceId={activeWorkspaceId}
-                activeTrackId={activeTrackId}
-                isPlaying={isPlaying}
-                onSelectWorkspace={(id) => setActiveWorkspaceId(id)}
-                onCreateWorkspace={handleCreateWorkspace}
-                onRenameWorkspace={handleRenameWorkspace}
-                onDeleteWorkspace={handleDeleteWorkspace}
-                onPlay={handlePlay}
-                onSelect={(t) => setSelectedTrackId(t.id)}
-                onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
-                onTogglePin={(t) => patchTrack(t.id, { pinned: !t.pinned })}
-                onDeleteTrack={handleDeleteTrack}
-                onDownload={handleDownloadTrack}
-                onReusePrompt={(t) => {
-                  handleReusePrompt(t);
-                  showToast(`Loaded "${t.title}" into composer.`);
-                }}
-                onOpenInStudio={handleOpenInStudio}
-              />
+              <Suspense fallback={<ScreenLoading />}>
+                <WorkspacesView
+                  workspaces={workspaces}
+                  tracks={tracks}
+                  activeWorkspaceId={activeWorkspaceId}
+                  activeTrackId={activeTrackId}
+                  isPlaying={isPlaying}
+                  onSelectWorkspace={(id) => setActiveWorkspaceId(id)}
+                  onCreateWorkspace={handleCreateWorkspace}
+                  onRenameWorkspace={handleRenameWorkspace}
+                  onDeleteWorkspace={handleDeleteWorkspace}
+                  onPlay={handlePlay}
+                  onSelect={(t) => setSelectedTrackId(t.id)}
+                  onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
+                  onTogglePin={(t) => patchTrack(t.id, { pinned: !t.pinned })}
+                  onDeleteTrack={handleDeleteTrack}
+                  onDownload={handleDownloadTrack}
+                  onReusePrompt={(t) => {
+                    handleReusePrompt(t);
+                    showToast(`Loaded "${t.title}" into composer.`);
+                  }}
+                  onOpenInStudio={handleOpenInStudio}
+                />
+              </Suspense>
             </div>
           )}
 
           {nav === "admin" && (
             <div className="flex-1 overflow-y-auto">
-              <AdminPanel
-                authUser={authUser}
-                authBusy={authBusy}
-                onSignInGoogle={handleSignInGoogle}
-                onOpenEmailSignIn={() => setShowAuthModal(true)}
-                onSignOut={handleSignOut}
-                tracks={tracks}
-                billing={billing}
-                onBillingChange={setBilling}
-                onSettingsChange={(next) => {
-                  setSettings(next);
-                  setComposer((prev) => ({
-                    ...prev,
-                    model: next.defaultModel,
-                    outputFormat: next.defaultFormat,
-                  }));
-                }}
-                onCustomSettingsChange={setCustomSettings}
-                onTracksSync={setTracks}
-                onWorkspacesSync={setWorkspaces}
-                onDeleteTrack={handleDeleteTrack}
-                onDownloadTrack={handleDownloadTrack}
-              />
+              <Suspense fallback={<ScreenLoading />}>
+                <AdminPanel
+                  authUser={authUser}
+                  authBusy={authBusy}
+                  onSignInGoogle={handleSignInGoogle}
+                  onOpenEmailSignIn={() => setShowAuthModal(true)}
+                  onSignOut={handleSignOut}
+                  tracks={tracks}
+                  billing={billing}
+                  onBillingChange={setBilling}
+                  onSettingsChange={(next) => {
+                    setSettings(next);
+                    setComposer((prev) => ({
+                      ...prev,
+                      model: next.defaultModel,
+                      outputFormat: next.defaultFormat,
+                    }));
+                  }}
+                  onCustomSettingsChange={setCustomSettings}
+                  onTracksSync={setTracks}
+                  onWorkspacesSync={setWorkspaces}
+                  onDeleteTrack={handleDeleteTrack}
+                  onDownloadTrack={handleDownloadTrack}
+                />
+              </Suspense>
             </div>
           )}
 
@@ -2412,30 +2450,32 @@ export default function App() {
           {selectedTrack && nav !== "studio" && (
             <div className="fixed inset-0 top-14 bottom-[76px] z-30 xl:static xl:z-auto flex justify-end bg-black/50 xl:bg-transparent">
               <div className="w-full max-w-[400px] h-full shadow-2xl xl:shadow-none">
-                <TrackInspector
-                  track={selectedTrack}
-                  isPlaying={activeTrackId === selectedTrack.id && isPlaying}
-                  workspaces={workspaces}
-                  isEditing={isEditing}
-                  onClose={() => setSelectedTrackId(null)}
-                  onPlay={handlePlay}
-                  onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
-                  onTogglePublic={handleTogglePublic}
-                  onMoveWorkspace={(t, wsId) =>
-                    patchTrack(t.id, { workspaceId: wsId })
-                  }
-                  onRename={(t, title) => patchTrack(t.id, { title })}
-                  onReusePrompt={handleReusePrompt}
-                  onOpenInStudio={handleOpenInStudio}
-                  libraryTracks={tracks}
-                  onUseAsReference={handleUseAsReference}
-                  onDelete={handleDeleteTrack}
-                  onDownload={handleDownloadTrack}
-                  onEditTrack={handleEditTrack}
-                  onRegenerateCover={handleRegenerateCover}
-                  onMasteredSaved={(saved) => setTracks((prev) => [saved, ...prev])}
-                  onToast={showToast}
-                />
+                <Suspense fallback={<ScreenLoading />}>
+                  <TrackInspector
+                    track={selectedTrack}
+                    isPlaying={activeTrackId === selectedTrack.id && isPlaying}
+                    workspaces={workspaces}
+                    isEditing={isEditing}
+                    onClose={() => setSelectedTrackId(null)}
+                    onPlay={handlePlay}
+                    onToggleLike={(t) => patchTrack(t.id, { liked: !t.liked })}
+                    onTogglePublic={handleTogglePublic}
+                    onMoveWorkspace={(t, wsId) =>
+                      patchTrack(t.id, { workspaceId: wsId })
+                    }
+                    onRename={(t, title) => patchTrack(t.id, { title })}
+                    onReusePrompt={handleReusePrompt}
+                    onOpenInStudio={handleOpenInStudio}
+                    libraryTracks={tracks}
+                    onUseAsReference={handleUseAsReference}
+                    onDelete={handleDeleteTrack}
+                    onDownload={handleDownloadTrack}
+                    onEditTrack={handleEditTrack}
+                    onRegenerateCover={handleRegenerateCover}
+                    onMasteredSaved={(saved) => setTracks((prev) => [saved, ...prev])}
+                    onToast={showToast}
+                  />
+                </Suspense>
               </div>
             </div>
           )}
@@ -2503,23 +2543,25 @@ export default function App() {
       </nav>
 
       {showHelper && (
-        <HelperChat
-          signedIn={Boolean(authUser)}
-          onSignIn={() => setShowAuthModal(true)}
-          onClose={() => setShowHelper(false)}
-          getNow={() => ({
-            page: nav,
-            makingASong: isGenerating,
-            title: composer.title,
-            style: composer.stylePrompt,
-            lyrics: composer.lyrics,
-            singer: composer.vocalGender,
-            instrumental: composer.instrumental,
-            length: composer.durationTarget,
-            engine: composer.model,
-          })}
-          onActions={runHelperActions}
-        />
+        <Suspense fallback={null}>
+          <HelperChat
+            signedIn={Boolean(authUser)}
+            onSignIn={() => setShowAuthModal(true)}
+            onClose={() => setShowHelper(false)}
+            getNow={() => ({
+              page: nav,
+              makingASong: isGenerating,
+              title: composer.title,
+              style: composer.stylePrompt,
+              lyrics: composer.lyrics,
+              singer: composer.vocalGender,
+              instrumental: composer.instrumental,
+              length: composer.durationTarget,
+              engine: composer.model,
+            })}
+            onActions={runHelperActions}
+          />
+        </Suspense>
       )}
 
       {/* Non-blocking Toast Feedback */}
@@ -2530,16 +2572,18 @@ export default function App() {
         <ProComingSoon billing={billing} onClose={() => setShowBillingModal(false)} />
       )}
       {showBillingModal && billing.paymentsOpen !== false && (
-        <BillingModal
-          billing={billing}
-          defaultEmail={authUser?.email || settings?.adminEmail || ""}
-          allowPromoCodes={settings?.allowPromoCodes ?? true}
-          onClose={() => setShowBillingModal(false)}
-          onBillingChange={setBilling}
-          onActivatePro={handleActivatePro}
-          onCancelPro={handleCancelPro}
-          onRedeemCode={handleRedeemCode}
-        />
+        <Suspense fallback={null}>
+          <BillingModal
+            billing={billing}
+            defaultEmail={authUser?.email || settings?.adminEmail || ""}
+            allowPromoCodes={settings?.allowPromoCodes ?? true}
+            onClose={() => setShowBillingModal(false)}
+            onBillingChange={setBilling}
+            onActivatePro={handleActivatePro}
+            onCancelPro={handleCancelPro}
+            onRedeemCode={handleRedeemCode}
+          />
+        </Suspense>
       )}
 
       <LaunchReminder
@@ -2550,10 +2594,14 @@ export default function App() {
       />
 
       {showTeach && (
-        <TeachAiModal signedIn={Boolean(authUser)} onSignIn={() => { setShowTeach(false); setShowAuthModal(true); }} onClose={() => setShowTeach(false)} />
+        <Suspense fallback={null}>
+          <TeachAiModal signedIn={Boolean(authUser)} onSignIn={() => { setShowTeach(false); setShowAuthModal(true); }} onClose={() => setShowTeach(false)} />
+        </Suspense>
       )}
       {showDonateModal && (
-        <DonateModal links={publicLinks} onClose={() => setShowDonateModal(false)} />
+        <Suspense fallback={null}>
+          <DonateModal links={publicLinks} onClose={() => setShowDonateModal(false)} />
+        </Suspense>
       )}
 
       {/* Standard Google & Email Sign-In Modal */}
