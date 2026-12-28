@@ -455,10 +455,10 @@ export function LandingPage({
             <h2 className="fg-poster text-[clamp(2.2rem,4.4vw,3.8rem)] leading-[1.04] lg:col-span-7">Teach our AI how your church sings</h2>
             <div className="lg:col-span-5">
               <p className="text-[17px] leading-relaxed">
-                We are building a music AI that knows our own gospel sound. Give a song your choir or group sang, with the words, and it learns from you. You keep your song, and you can take it back.
+                We are building a music AI that knows our own gospel sound. Sing into the app, or give a song your choir or group sang. The words are not needed. It learns from you, you keep your song, and you can take it back.
               </p>
               <button type="button" onClick={onTeachAi} className="mt-7 rounded-full bg-[#0B1636] px-7 py-3.5 text-[17px] font-semibold text-white hover:bg-[#16255A]">
-                Give a song
+                Sing or give a song
               </button>
               <p className="mt-4 text-[15px]">Your own songs and old hymns only. Everyone who sang must agree.</p>
             </div>

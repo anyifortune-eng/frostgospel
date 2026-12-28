@@ -255,7 +255,12 @@ FrostGospel is made by Anyi Fortune. Email: anyifortune33@gmail.com
 You can give FrostGospel a song to help its own music AI learn our gospel sound.
 
 1. Press **Teach our AI** in the side menu, or **Give a song** on the front page. Sign in if it asks.
-2. Choose the song file, then type the title, who sang it, who wrote it and the exact words.
-3. Tick the three permission boxes. Only your own songs or old hymns are accepted, and everyone who sang must agree.
-4. Press **Give this song**. A person listens to it before it is used.
-5. To remove a song, open **Teach our AI** again and press **Take back**.
+2. To sing, press **Sing now**, then **Start singing**. Allow the microphone, sing or hum for as long as you like (up to 3 minutes), press **Stop**, listen back, and sing again if you want. To give a song you already have, press **Give a song file** and choose it instead.
+3. Type your name or your group's name. The title, the style and the words are optional: a hum, or a song with no written words, is welcome.
+4. Tick the three permission boxes. Only your own songs or old hymns are accepted, and everyone who sang must agree.
+5. Press **Give this song**. A person listens to it before it is used.
+6. To remove a song, open **Teach our AI** again and press **Take back**.
+
+**Daily singing.** A recording made with **Sing now** counts for the day when it is at least 30 seconds long and has real singing in it. One song counts per day, and a song you take back stops counting. The top of the page shows your days in a row.
+
+**Rewards.** When the owner has switched rewards on, singing the set number of days in a row earns a small airtime gift for people aged 18 or over. A person at FrostGospel listens to your recordings first. Only after approval does the page ask for your phone number, and the airtime is sent after that. Copied songs, recordings played from a speaker, and many accounts for one person are refused.
