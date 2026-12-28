@@ -28,6 +28,13 @@ export function limitWait(message: string): string | null {
 
 type Status = (text: string) => void;
 
+/**
+ * FrostGospel's own singing page on Hugging Face (code in singer-space/), for example "name/frostgospel-singer".
+ * Empty means it is not made yet. It plans the tune, keeps our style as written, and asks for under 120 seconds of
+ * free time, so visitors without an account get the good singing too.
+ */
+export const OWN_SINGER = "";
+
 /** Runs one job on a public page and gives back its first answer. */
 async function ask(page: string, endpoint: string, input: Record<string, unknown>, limitMs: number, onStatus: Status): Promise<unknown> {
   const { Client } = await import("@gradio/client");
@@ -112,6 +119,7 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
         param_27: 3,
         param_30: "mp3",
         param_32: true,
+        param_38: false, // the planner may not rewrite the style: it washed out the Nigerian sound
         param_47: null,
       },
       300_000,
@@ -120,7 +128,9 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
   // Same singer without the planning step. It needs 120 seconds, so visitors can use it once a day.
   const jam = () => ask("victor/ace-step-jam", "/generate", { prompt: caption, lyrics, audio_duration: seconds, infer_step: 12 }, 240_000, onStatus);
   const old = () => ask("ACE-Music/ACE-Step", "/__call__", { audio_duration: seconds, prompt: caption, lyrics, infer_step: 40, guidance_scale: 15, manual_seeds: null }, 300_000, onStatus);
-  const engines: Array<() => Promise<unknown>> = hfToken() ? [official, jam, old] : [jam, official, old];
+  const ours = () =>
+    ask(OWN_SINGER, "/sing", { caption, lyrics, seconds, bpm: plan.bpm, key: plan.key, language: plan.language, seed: -1 }, 300_000, onStatus);
+  const engines: Array<() => Promise<unknown>> = [...(OWN_SINGER ? [ours] : []), ...(hfToken() ? [official, jam] : [jam, official]), old];
   let wait: string | null = null;
   for (const engine of engines) {
     try {
