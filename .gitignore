@@ -9,3 +9,4 @@ coverage/
 
 # Runtime data (songs, accounts). Never commit: it is public on GitHub.
 /data/
+__pycache__/
