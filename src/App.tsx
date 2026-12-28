@@ -28,6 +28,7 @@ import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
 import { ADD_TO_CLAUDE_URL } from "./lib/claudeLink";
+import { isMissingPart, reopenWithNewVersion, takeUnfinished, type Unfinished } from "./lib/updated";
 import { connectHf, disconnectHf, finishHf, hfToken } from "./lib/hfSignIn";
 import type { HelperAction } from "../server/assistant";
 import type { HelperOutcome } from "./components/HelperChat";
@@ -645,6 +646,51 @@ export default function App() {
 
   // Generate song via real-time SSE stream (FrostSynth Free AI or Lyria 4)
   // Real singing for free: the song and its cover are made from this browser (src/lib/freeSinger.ts).
+  const songNow = useRef<ComposerState | null>(null);
+  const work = useRef<Unfinished>({ composer: null, nav: "create", helper: false });
+  work.current = { composer, nav, helper: showHelper };
+  const fetchingEarly = useRef(false);
+  useEffect(() => {
+    // A part of the page is gone because a new version was published. Open again and go on.
+    const missing = (e: Event) => {
+      // Never interrupt somebody for a part they have not asked for yet.
+      if (fetchingEarly.current) return;
+      if (reopenWithNewVersion({ ...work.current, ...(songNow.current ? { song: songNow.current } : {}) })) e.preventDefault();
+    };
+    window.addEventListener("vite:preloadError", missing);
+    return () => window.removeEventListener("vite:preloadError", missing);
+  }, []);
+  // Fetch the singer early, so a page that stays open for hours can still sing.
+  useEffect(() => {
+    if (entryPhase !== "app" || nav !== "create") return;
+    const timer = window.setTimeout(() => {
+      if (songNow.current) return;
+      fetchingEarly.current = true;
+      void import("./lib/freeSinger")
+        .then((m) => m.getReady())
+        .catch(() => {})
+        .finally(() => (fetchingEarly.current = false));
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [entryPhase, nav]);
+  const unfinished = useRef<Unfinished | null | undefined>(undefined);
+  useEffect(() => {
+    if (unfinished.current === undefined) {
+      unfinished.current = takeUnfinished();
+      const back = unfinished.current;
+      if (!back) return;
+      if (back.composer && typeof back.composer === "object") setComposer((prev) => ({ ...prev, ...(back.composer as Partial<ComposerState>) }));
+      setNav(back.nav as NavTab);
+      setShowHelper(back.helper);
+      showToast(back.song ? "FrostGospel was updated. Your song is starting again." : "FrostGospel was updated. Your work is still here.");
+    }
+    if (!authReady || !unfinished.current?.song) return;
+    const song = unfinished.current.song as ComposerState;
+    unfinished.current = null;
+    void runFreeSinger(song);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady]);
+
   const runFreeSinger = async (c: ComposerState) => {
     const simple = c.mode !== "custom";
     const step = (id: string, label: string, detail: string, status: GenerationStep["status"]) =>
@@ -661,6 +707,7 @@ export default function App() {
     setGenerationSteps([]);
     setGenerationLabel("Making your song...");
     setIsGenerating(true);
+    songNow.current = c;
     try {
       let { title, lyrics, stylePrompt } = c;
       if (simple || (!c.instrumental && !lyrics.trim())) {
@@ -720,8 +767,9 @@ export default function App() {
       if (c.generateCover) void handleRegenerateCover(created, true);
     } catch (err) {
       setGenerationSteps((prev) => prev.map((s) => (s.status === "active" ? { ...s, status: "error" } : s)));
-      setError(err instanceof Error ? err.message : "The song could not be made.");
+      setError(isMissingPart(err) ? "FrostGospel was just updated. Refresh this page, then press Create again." : err instanceof Error ? err.message : "The song could not be made.");
     } finally {
+      songNow.current = null;
       setIsGenerating(false);
     }
   };

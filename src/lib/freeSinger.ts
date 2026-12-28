@@ -35,6 +35,9 @@ type Status = (text: string) => void;
  */
 export const OWN_SINGER = "";
 
+/** Loads the other parts of the singer before they are needed. */
+export const getReady = () => Promise.all([import("@gradio/client"), import("@breezystack/lamejs")]);
+
 /** Runs one job on a public page and gives back its first answer. */
 async function ask(page: string, endpoint: string, input: Record<string, unknown>, limitMs: number, onStatus: Status): Promise<unknown> {
   const { Client } = await import("@gradio/client");

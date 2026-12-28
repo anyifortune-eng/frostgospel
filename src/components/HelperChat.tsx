@@ -442,6 +442,7 @@ export function HelperChat({ open, signedIn, onSignIn, onClose, side, onSide, ge
               )
             )}
 
+            {lastSong < 0 && messages.length > 0 && job.active && songCard}
             {live && (
               <div className="space-y-3">
                 <ul className="space-y-1 text-[13px] text-slate-400">

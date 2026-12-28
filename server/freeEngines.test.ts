@@ -4,6 +4,7 @@ import { cleanActions, CONFIRM, partialText, plainCoverIdea } from "./assistant.
 import { renderScoreInWorker } from "./synthRender.ts";
 import { limitWait, readWav, wavToMp3 } from "../src/lib/freeSinger.ts";
 import { planSong } from "../src/lib/singPlan.ts";
+import { isMissingPart } from "../src/lib/updated.ts";
 
 async function main() {
   // Hugging Face's own words, seen on 22 Dec 2026
@@ -30,6 +31,8 @@ async function main() {
   assert.ok(long.lyrics.split("\n").length >= 3, "a long line becomes shorter breaths");
   assert.ok(planSong({ ...song, auto: true, lyrics: "One line here\nTwo line here\n\nSing it again\nSing it\n\nThree line\n\nSing it again\nSing it" }, "auto").lyrics.includes("[Chorus]\nSing it again"), "the part that comes again is the chorus");
   assert.ok(!/tts/i.test(fs.readFileSync("server.ts", "utf8").match(/requestedModel === "frost-synth"[\s\S]{0,9000}/)![0]), "Instant must not use a talking voice");
+
+  assert.ok(isMissingPart(new TypeError("Failed to fetch dynamically imported module: https://frostgospel.com/assets/freeSinger-Clv8L6bG.js")) && !isMissingPart(new Error("The free engine took too long.")));
 
   const acts = cleanActions(
     [
