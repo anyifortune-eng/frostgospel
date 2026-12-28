@@ -1453,6 +1453,30 @@ export default function App() {
     setNav("create");
   };
 
+  /** The same words and style sung again. The tune and the voice come out different, so the person can keep the better one. */
+  const handleAnotherTake = (track: Track) => {
+    if (isGenerating) return showToast("One song is being made. Please wait for it first.", "err");
+    const base = track.title.replace(/ \(Take \d+\)$/, "");
+    const take = tracks.filter((t) => t.title === base || t.title.startsWith(`${base} (Take `)).length + 1;
+    const c: ComposerState = {
+      ...composer,
+      mode: "custom",
+      model: "ace-step",
+      title: `${base.slice(0, 68)} (Take ${Math.max(2, take)})`,
+      stylePrompt: track.stylePrompt,
+      excludeStyles: track.excludeStyles,
+      lyrics: track.lyrics,
+      instrumental: track.instrumental,
+      vocalGender: track.vocalGender,
+      durationTarget: "auto",
+      workspaceId: track.workspaceId,
+      // A new cover would use up free time that the song needs.
+      generateCover: false,
+    };
+    setNav("create");
+    void runFreeSinger(c);
+  };
+
   const productionNavItems: { id: NavTab; label: string; hint: string; icon: typeof Music2 }[] = [
     { id: "create", label: "Create", hint: "Songs & lyrics", icon: Plus },
     { id: "studio", label: "Studio", hint: "Workbench & Producer", icon: Sliders },
@@ -2615,6 +2639,7 @@ export default function App() {
                     }
                     onRename={(t, title) => patchTrack(t.id, { title })}
                     onReusePrompt={handleReusePrompt}
+                    onAnotherTake={handleAnotherTake}
                     onOpenInStudio={handleOpenInStudio}
                     libraryTracks={tracks}
                     onUseAsReference={handleUseAsReference}

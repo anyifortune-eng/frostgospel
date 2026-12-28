@@ -45,7 +45,7 @@ export function LaunchReminder({
   return (
     <aside
       role="status"
-      className="fixed z-40 bottom-36 right-4 left-4 sm:bottom-4 sm:left-auto sm:w-80 rounded-xl bg-[#0F131B] border border-[#7DD3FC]/30 shadow-2xl p-4"
+      className="fixed z-40 bottom-52 right-4 left-4 sm:bottom-4 sm:left-auto sm:w-80 rounded-xl bg-[#0F131B] border border-[#7DD3FC]/30 shadow-2xl p-4"
     >
       <button type="button" onClick={dismiss} aria-label="Dismiss reminder" className="absolute top-2 right-2 p-1.5 text-slate-500 hover:text-white">
         <X className="w-3.5 h-3.5" />

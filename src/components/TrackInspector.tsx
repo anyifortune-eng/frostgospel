@@ -42,6 +42,7 @@ interface TrackInspectorProps {
   onMoveWorkspace: (track: Track, workspaceId: string) => void;
   onRename: (track: Track, title: string) => void;
   onReusePrompt: (track: Track) => void;
+  onAnotherTake?: (track: Track) => void;
   onDelete: (track: Track) => void;
   onDownload?: (track: Track) => void;
   onOpenInStudio?: (track: Track) => void;
@@ -87,6 +88,7 @@ export function TrackInspector({
   onMoveWorkspace,
   onRename,
   onReusePrompt,
+  onAnotherTake,
   onDelete,
   onDownload,
   onOpenInStudio,
@@ -358,6 +360,17 @@ export function TrackInspector({
               Reuse prompt
             </button>
           </div>
+          {onAnotherTake && track.model === "ace-step" && (
+            <button
+              type="button"
+              onClick={() => onAnotherTake(track)}
+              title="Sings the same words again with a new tune. Keep the one you like."
+              className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-md border border-white/[0.12] text-xs font-medium text-slate-200 hover:bg-white/[0.06] transition-colors"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Another take (same words, new tune)
+            </button>
+          )}
           {onOpenInStudio && (
             <button
               type="button"
