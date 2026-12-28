@@ -256,8 +256,8 @@ You can give FrostGospel a song to help its own music AI learn our gospel sound.
 
 1. Press **Teach our AI** in the side menu, or **Give a song** on the front page. Sign in if it asks.
 2. To sing, press **Sing now**, then **Start singing**. Allow the microphone, sing or hum for as long as you like (up to 3 minutes), press **Stop**, listen back, and sing again if you want. To give a song you already have, press **Give a song file** and choose it instead.
-3. Type your name or your group's name. The title, the style and the words are optional: a hum, or a song with no written words, is welcome.
-4. Tick the three permission boxes. Only your own songs or old hymns are accepted, and everyone who sang must agree.
+3. Check your name. You can open **Add a title, language or words** if you have them, or skip it: a hum, or a song with no written words, is welcome.
+4. Read the three statements and tick the one box to agree. Only your own songs or old hymns are accepted, and everyone who sang must agree.
 5. Press **Give this song**. A person listens to it before it is used.
 6. To remove a song, open **Teach our AI** again and press **Take back**.
 

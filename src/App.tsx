@@ -2595,7 +2595,7 @@ export default function App() {
 
       {showTeach && (
         <Suspense fallback={null}>
-          <TeachAiModal signedIn={Boolean(authUser)} onSignIn={() => { setShowTeach(false); setShowAuthModal(true); }} onClose={() => setShowTeach(false)} />
+          <TeachAiModal name={authUser?.displayName || ""} signedIn={Boolean(authUser)} onSignIn={() => { setShowTeach(false); setShowAuthModal(true); }} onClose={() => setShowTeach(false)} />
         </Suspense>
       )}
       {showDonateModal && (

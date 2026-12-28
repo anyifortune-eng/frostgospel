@@ -89,7 +89,7 @@ function ClaimRow({ claim, onChanged }: { claim: Claim; onChanged: () => void })
   );
 }
 
-export function TeachAiModal({ signedIn, onSignIn, onClose }: { signedIn: boolean; onSignIn: () => void; onClose: () => void }) {
+export function TeachAiModal({ signedIn, name = "", onSignIn, onClose }: { signedIn: boolean; name?: string; onSignIn: () => void; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [mine, setMine] = useState<Mine[]>([]);
@@ -125,6 +125,13 @@ export function TeachAiModal({ signedIn, onSignIn, onClose }: { signedIn: boolea
     if (file.size > MAX_MB * 1024 * 1024) return setNote({ ok: false, text: `That file is over ${MAX_MB} MB. Save it as MP3 or M4A and try again.` });
     data.set("audio", file);
     data.set("source", mode === "sing" ? "recorded" : "upload");
+    // One tick covers the three statements shown beside it. The server still records each of them.
+    if (data.get("agree") === "true") for (const [key] of PERMISSIONS_FILE) data.set(key, "true");
+    data.delete("agree");
+    if (!String(data.get("title") || "").trim()) {
+      const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+      data.set("title", mode === "sing" ? `Singing on ${day}` : file.name.replace(/\.[^.]+$/, "").slice(0, 100));
+    }
     setBusy(true);
     setNote(null);
     try {
@@ -191,29 +198,33 @@ export function TeachAiModal({ signedIn, onSignIn, onClose }: { signedIn: boolea
                   <input name="audio" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg" className={`${box} file:mr-3 file:rounded-md file:border-0 file:bg-[#FFD67A] file:px-3 file:py-1.5 file:font-semibold file:text-[#0B1636]`} />
                 </label>
               )}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block">{mode === "sing" ? "Your name, or your group's name" : "Who sang it"}<input name="singers" required maxLength={160} placeholder="Grace Youth Choir" className={box} /></label>
-                <label className="block">Song title (you can skip this)<input name="title" maxLength={100} className={box} /></label>
-                <label className="block">Language
-                  <select name="language" defaultValue="English" className={box}>
-                    {["English", "Pidgin", "Yoruba", "Igbo", "Hausa", "Other"].map((l) => <option key={l}>{l}</option>)}
-                  </select>
-                </label>
-                <label className="block">Style (you can skip this)<input name="style" maxLength={160} placeholder="Joyful highlife praise" className={box} /></label>
-              </div>
-              {mode === "file" && <label className="block">Who wrote it (you can skip this)<input name="writer" maxLength={160} placeholder="Traditional, for an old hymn" className={box} /></label>}
-              <label className="block">The words (you can skip this)
-                <textarea name="lyrics" maxLength={6000} rows={4} placeholder={"Only if you have them. A hum, or a song with no written words, is welcome too."} className={box} />
+              <label className="block">{mode === "sing" ? "Your name, or your group's name" : "Who sang it"}<input name="singers" required maxLength={160} defaultValue={mode === "sing" ? name : ""} key={mode} placeholder="Grace Youth Choir" className={box} /></label>
+              <label className="flex items-start gap-3 rounded-lg border border-[#33467F] p-4 leading-relaxed">
+                <input type="checkbox" name="agree" value="true" required key={mode} className="mt-1 h-5 w-5 shrink-0 accent-[#FFD67A]" />
+                <span>
+                  <span className="font-semibold text-white">I agree to all three:</span>
+                  <span className="mt-2 block space-y-2">
+                    {(mode === "sing" ? PERMISSIONS_SUNG : PERMISSIONS_FILE).map(([key, words]) => <span key={key} className="block">{words}</span>)}
+                  </span>
+                </span>
               </label>
-              <fieldset className="space-y-3 rounded-lg border border-[#33467F] p-4">
-                <legend className="px-1 font-semibold text-white">Your permission</legend>
-                {(mode === "sing" ? PERMISSIONS_SUNG : PERMISSIONS_FILE).map(([name, words]) => (
-                  <label key={`${mode}-${name}`} className="flex items-start gap-3 leading-relaxed">
-                    <input type="checkbox" name={name} value="true" required className="mt-1 h-4 w-4 shrink-0 accent-[#FFD67A]" />
-                    <span>{words}</span>
+              <details className="rounded-lg border border-[#33467F] px-4 py-3">
+                <summary className="cursor-pointer text-[#C9D5EC]">Add a title, language or words (you can skip this)</summary>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <label className="block">Song title<input name="title" maxLength={100} className={box} /></label>
+                  <label className="block">Language
+                    <select name="language" defaultValue="" className={box}>
+                      <option value="">Not sure</option>
+                      {["English", "Pidgin", "Yoruba", "Igbo", "Hausa", "Other"].map((l) => <option key={l}>{l}</option>)}
+                    </select>
                   </label>
-                ))}
-              </fieldset>
+                  <label className="block">Style<input name="style" maxLength={160} placeholder="Joyful highlife praise" className={box} /></label>
+                  {mode === "file" && <label className="block">Who wrote it<input name="writer" maxLength={160} placeholder="Traditional, for an old hymn" className={box} /></label>}
+                </div>
+                <label className="mt-4 block">The words
+                  <textarea name="lyrics" maxLength={6000} rows={4} className={box} />
+                </label>
+              </details>
               <p className="leading-relaxed text-[#B9C7E4]">You can take a song back at any time below. We delete it and leave it out of later teaching, but an AI that has already learned from it cannot forget it. The song itself is not paid for. {progress?.rewardsOn ? `Singing ${progress.goalDays} days in a row can earn a small airtime reward, only after we listen and approve.` : ""}</p>
               <button type="submit" disabled={busy || (mode === "sing" && !recorded)} className="fg-btn w-full justify-center disabled:opacity-60">
                 {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}{busy ? "Sending your song" : "Give this song"}
