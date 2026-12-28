@@ -19,7 +19,7 @@ import {
 } from "./server/publicLinks.ts";
 import { askAi, streamAi } from "./server/ai.ts";
 import { registerClaudeConnector } from "./server/claudeConnector.ts";
-import { cleanActions, cleanSuggestions, coverPrompt, partialText, HELPER_SCHEMA, helperInstruction, plainCoverIdea } from "./server/assistant.ts";
+import { cleanActions, cleanSuggestions, coverPrompt, partialText, HELPER_SCHEMA, helperInstruction, plainCoverIdea, SONG_FORM, STYLE_FORM } from "./server/assistant.ts";
 import { renderScoreInWorker } from "./server/synthRender.ts";
 import {
   isFreePlanRefusal,
@@ -3555,8 +3555,7 @@ Peace washing over everything we see
 }
 
 /** How words must look for the singing engine to sing them well (from ACE-Step's songwriting guide). */
-const SINGABLE_WORDS =
-  "The words will be sung by a music engine. Use plain section tags alone on their own line: [Verse 1], [Chorus], [Verse 2], [Bridge], [Outro]. Put nothing else inside a tag. Each line is one breath: 6 to 10 syllables, and lines in the same place in each verse have nearly the same count, so they fit one tune. 16 to 24 lines in all, four lines in most parts. The chorus is short, easy to remember, and comes back with the same words. Choir answers go in (round brackets). No speaking parts, no stage directions, no slash marks. Real line breaks between lines and a blank line before each tag. The style line names the genre, 3 to 5 instruments that play all through, the lead singer's voice, the mood, and ends with the speed and key, for example '96 BPM, G major'. Nothing in the style may disagree with the words.";
+const SINGABLE_WORDS = `The words will be sung by a music engine. ${SONG_FORM} ${STYLE_FORM}`;
 
 app.post("/api/lyrics/generate", async (req: Request, res: Response) => {
   const topic = typeof req.body?.topic === "string" ? req.body.topic.trim().slice(0, 500) : "";
@@ -4086,6 +4085,8 @@ app.post("/api/assistant", async (req: Request, res: Response) => {
     );
     const parsed = safeParseJson<{ reply?: string; actions?: unknown; suggestions?: unknown }>(raw.trim() || "{}", {});
     const actions = cleanActions(parsed.actions, new Set(songs.map((t) => t.id)), new Set(state.workspaces.map((w) => w.id)));
+    // The AI likes to choose a short length, and then most of the words cannot be sung. Only the person may set it.
+    if (!/\b(sec|secs|seconds?|mins?|minutes?|long|longer|short|shorter|length)\b|\d:\d\d/i.test(question)) for (const a of actions) if (a.type === "fill_song") delete a.seconds;
     if (!parsed.reply && !actions.length) throw new Error("empty answer");
     const reply = (parsed.reply || "Okay.").slice(0, 4000);
     const chat = await keepExchange(pid, req.body?.chatId, question, reply);

@@ -40,11 +40,14 @@ STORE = os.environ.get("CHECKPOINT_DIR") or ("/data" if os.access("/data", os.W_
 os.makedirs(STORE, exist_ok=True)
 LANGUAGES = {"en", "fr", "es", "pt", "sw", "ar", "de", "it", "unknown"}
 
+# "sft" is the high quality model: more careful steps and it follows the words more closely. "turbo" is the quick one.
+MODEL = os.environ.get("SINGER_MODEL", "acestep-v15-xl-sft")
+QUICK = "turbo" in MODEL
 singer = AceStepHandler(persistent_storage_path=STORE)
 planner = LLMHandler(persistent_storage_path=STORE)
 status, ready = singer.initialize_service(
     project_root=HERE,
-    config_path=os.environ.get("SINGER_MODEL", "acestep-v15-xl-turbo"),
+    config_path=MODEL,
     device="auto",
     use_flash_attention=False,
     compile_model=False,
@@ -78,7 +81,8 @@ def make(caption, lyrics, seconds, bpm, key, language, seed):
         keyscale=key,
         timesignature="4",
         vocal_language=language,
-        inference_steps=8,
+        inference_steps=8 if QUICK else 32,
+        guidance_scale=1.0 if QUICK else 7.0,
         shift=3.0,
         thinking=plans,
         use_cot_metas=True,

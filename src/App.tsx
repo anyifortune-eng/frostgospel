@@ -101,15 +101,7 @@ const INITIAL_COMPOSER: ComposerState = {
   stylePrompt:
     "Atmospheric modern gospel, soaring choir harmonies, Hammond B3 organ, warm felt piano, crisp live snare, 82 BPM",
   excludeStyles: "",
-  lyrics: `[Intro | soft felt piano]
-
-[Verse 1 | intimate lead vocal]
-Cold glass holds the silver morning light
-Quiet mercy carried through the night
-
-[Chorus | soaring stacked harmonies]
-Frost gives way beneath the rising sun
-Every waiting heart is made as one`,
+  lyrics: "",
   instrumental: false,
   vocalGender: "choir",
   voicePersona: "auto",
@@ -117,7 +109,7 @@ Every waiting heart is made as one`,
   styleInfluence: 75,
   structure: 60,
   referenceStrength: 60,
-  durationTarget: "90 seconds",
+  durationTarget: "auto",
   outputFormat: "mp3",
   model: "ace-step",
   imageModel: "lyria-3.5",
@@ -301,7 +293,7 @@ export default function App() {
           excludeStyles: song.avoid,
           vocalGender: song.singer,
           instrumental: song.instrumental,
-          durationTarget: `${song.seconds} seconds`,
+          durationTarget: "auto",
         }));
         setNav("create");
         showToast(`"${song.title}" arrived from Claude. Press Create Custom Song to have it sung.`);
@@ -747,8 +739,8 @@ export default function App() {
         durationSec: String(song.durationSec),
         stylePrompt,
         prompt: simple ? idea : stylePrompt,
-        // When a short song sings only some of the words, keep the words that are really sung.
-        lyrics: c.instrumental ? "" : song.note ? song.sung : lyrics,
+        // Keep the words as they are really sung, with every chorus in its place.
+        lyrics: c.instrumental ? "" : song.sung,
         excludeStyles: c.excludeStyles,
         instrumental: String(c.instrumental),
         vocalGender: c.vocalGender,
@@ -1170,7 +1162,7 @@ export default function App() {
           excludeStyles: a.exclude ?? next.excludeStyles,
           vocalGender: a.singer ?? next.vocalGender,
           instrumental: a.instrumental ?? next.instrumental,
-          durationTarget: a.seconds ? `${a.seconds} seconds` : next.durationTarget,
+          durationTarget: a.seconds ? `${a.seconds} seconds` : a.lyrics ? "auto" : next.durationTarget,
           model: engine,
           outputFormat: engine === "frost-synth" ? "wav" : engine === "ace-step" ? "mp3" : next.outputFormat,
         };

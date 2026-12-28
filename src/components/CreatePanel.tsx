@@ -665,7 +665,7 @@ export function CreatePanel({
               </>
             ) : (
               <>
-                You get about one song a day.{" "}
+                You get about two full songs a day.{" "}
                 <button type="button" onClick={onConnectHf} className="text-[#7DD3FC] underline underline-offset-2">
                   Connect a free Hugging Face account
                 </button>{" "}

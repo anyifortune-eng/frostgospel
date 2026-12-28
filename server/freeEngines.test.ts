@@ -21,10 +21,23 @@ async function main() {
   assert.ok(auto.seconds >= 95 && auto.seconds <= 150, `16 lines need about two minutes, got ${auto.seconds}`);
   assert.deepEqual([auto.bpm, auto.key, auto.language, auto.note], [100, "G Major", "en", ""]);
   assert.ok(auto.lyrics.startsWith("[Verse 1]\n") && auto.lyrics.includes("[Chorus]\n") && !auto.lyrics.includes("|"));
-  assert.ok(auto.caption.startsWith("male lead singer") && /sung vocals/.test(auto.caption));
+  assert.ok(auto.caption.startsWith("male lead singer") && /sung on the beat/.test(auto.caption));
+  // The shape of a real song: the chorus comes back after every verse, after the bridge, and at the end.
+  const shape = (words: string) => planSong({ ...song, auto: true, lyrics: words }, "auto").lyrics.match(/\[.+?\]/g)!.join("");
+  const part = (tag: string, n = 4) => `[${tag}]\n${Array.from({ length: n }, (_, i) => `${tag} line of praise ${i}`).join("\n")}\n\n`;
+  assert.equal(shape(part("Verse 1") + part("Chorus") + part("Verse 2") + part("Bridge")), "[Verse 1][Chorus][Verse 2][Chorus][Bridge][Chorus]");
+  assert.equal(shape(part("Verse 1") + part("Chorus") + part("Verse 2") + "[Chorus]\n\n" + part("Bridge") + "[Chorus]\n"), "[Verse 1][Chorus][Verse 2][Chorus][Bridge][Chorus]", "an empty [Chorus] tag sings the chorus again");
+  const whole = part("Verse 1") + part("Pre-Chorus", 2) + part("Chorus") + part("Verse 2") + part("Pre-Chorus", 2) + part("Chorus") + part("Bridge") + part("Chorus") + part("Outro", 1);
+  assert.equal(shape(whole), "[Verse 1][Pre-Chorus][Chorus][Verse 2][Pre-Chorus][Chorus][Bridge][Chorus][Outro]", "a complete song is left as it is");
+  const full = planSong({ ...song, auto: true, lyrics: whole }, "male");
+  assert.ok(full.seconds >= 150 && full.seconds <= 225 && !full.note, `a full song is about three minutes, got ${full.seconds}`);
+  const few = planSong({ ...song, auto: true, lyrics: part("Verse 1") + part("Chorus") }, "auto");
+  assert.ok(few.lyrics.split("\n").filter((l) => l && !l.startsWith("[")).length >= 16, "a short text is sung through more than once");
+  assert.deepEqual([planSong({ ...song, style: "slow worship" }, "auto").bpm, planSong({ ...song, style: "highlife" }, "auto").key], [72, "G Major"], "the engine is always told a speed and a key");
+
   const short = planSong({ ...song, seconds: 35 }, "auto");
   assert.ok(short.seconds === 35 && short.lyrics.includes("[Chorus]") && !short.lyrics.includes("Verse 2") && /of 16 lines/.test(short.note), "a short song sings fewer words instead of rushing");
-  assert.ok(planSong({ ...song, style: "x".repeat(900) }, "female").caption.endsWith("in tune with the band"), "a long style never cuts off the singing instruction");
+  assert.ok(planSong({ ...song, style: "x".repeat(900) }, "female").caption.endsWith("polished modern studio production"), "a long style never cuts off the singing instruction");
   assert.ok(planSong({ ...song, style: "x".repeat(900) }, "female").caption.length <= 510);
   assert.equal(planSong({ ...song, instrumental: true }, "auto").lyrics, "[Instrumental]");
   const long = planSong({ ...song, auto: true, lyrics: "[Verse 1]\nWhen I was walking through the valley of the shadow all alone, You came and held my trembling hand" }, "auto");
@@ -70,7 +83,7 @@ async function main() {
   const bytes = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer;
   assert.equal(readWav(bytes).channels, 2);
   const { mp3, durationSec } = await wavToMp3(bytes);
-  assert.ok(Math.abs((mp3.size * 8) / 192_000 - durationSec) < 0.6, "size gives the length");
+  assert.ok(Math.abs((mp3.size * 8) / 256_000 - durationSec) < 0.6, "size gives the length");
   console.log("Free engines and helper checks passed.");
   process.exit(0);
 }

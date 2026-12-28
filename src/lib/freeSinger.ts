@@ -101,7 +101,32 @@ async function fetchAudioBytes(url: string): Promise<ArrayBuffer> {
 export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: Status): Promise<{ mp3: Blob; durationSec: number; note: string; sung: string }> {
   const plan = planSong(r, vocal);
   const { caption, lyrics, seconds } = plan;
-  // The official page plans the tune, speed and key before it sings, so voice and band agree better. It needs 180
+  // Checked 28 Dec 2026. This page runs ACE-Step 1.5 as its makers do (it plans the tune, takes speed and key, timing
+  // setting 3) and asks for only 15 + length/5 seconds of free time, so a visitor with no account (120 a day) gets
+  // full songs. Our own page (singer-space/) will take its place.
+  const maker = () =>
+    ask(
+      "yuknassty/ace-step-1.5-song-maker",
+      "/generate",
+      {
+        tags: caption,
+        lyrics,
+        duration: seconds,
+        seed: 0,
+        randomize_seed: true,
+        bpm: plan.bpm,
+        keyscale: plan.key.replace("M", "m"),
+        timesignature: "4",
+        language: plan.language,
+        steps: 8,
+        shift: 3,
+        cfg: 1,
+        plan_song: true,
+      },
+      240_000,
+      onStatus
+    );
+  // The official page has the bigger model, but needs 180
   // seconds of free time: a connected account has 300 a day, a visitor only 120 (Hugging Face docs, 28 Dec 2026).
   const official = () =>
     ask(
@@ -128,12 +153,13 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
       300_000,
       onStatus
     );
-  // Same singer without the planning step. It needs 120 seconds, so visitors can use it once a day.
+  // Last choices: "jam" runs the big model with the wrong timing setting (1 instead of 3) and no planning. Its songs
+  // drift off the beat, so it is only better than no song at all.
   const jam = () => ask("victor/ace-step-jam", "/generate", { prompt: caption, lyrics, audio_duration: seconds, infer_step: 12 }, 240_000, onStatus);
   const old = () => ask("ACE-Music/ACE-Step", "/__call__", { audio_duration: seconds, prompt: caption, lyrics, infer_step: 40, guidance_scale: 15, manual_seeds: null }, 300_000, onStatus);
   const ours = () =>
     ask(OWN_SINGER, "/sing", { caption, lyrics, seconds, bpm: plan.bpm, key: plan.key, language: plan.language, seed: -1 }, 300_000, onStatus);
-  const engines: Array<() => Promise<unknown>> = [...(OWN_SINGER ? [ours] : []), ...(hfToken() ? [official, jam] : [jam, official]), old];
+  const engines: Array<() => Promise<unknown>> = [...(OWN_SINGER ? [ours] : []), ...(hfToken() ? [official, maker] : [maker, official]), jam, old];
   let wait: string | null = null;
   for (const engine of engines) {
     try {
@@ -223,12 +249,16 @@ export function readWav(data: ArrayBuffer): { channels: number; rate: number; sa
   throw new Error("The WAV file has no sound.");
 }
 
-/** 192 kbit/s MP3: about 1.4 MB a minute instead of 11. */
+/** 256 kbit/s MP3: about 1.9 MB a minute instead of 11. */
 export async function wavToMp3(data: ArrayBuffer): Promise<{ mp3: Blob; durationSec: number }> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const { channels, rate, samples } = readWav(data);
   const frames = Math.floor(samples.length / channels);
-  const encoder = new Mp3Encoder(2, rate, 192);
+  const encoder = new Mp3Encoder(2, rate, 256);
+  // MP3 needs a little room at the top, or loud parts crackle.
+  let peak = 1;
+  for (const v of samples) if (v > peak || -v > peak) peak = Math.abs(v);
+  const gain = Math.min(1, (0.89 * 32767) / peak);
   const parts: BlobPart[] = [];
   const step = 1152 * 40;
   for (let at = 0; at < frames; at += step) {
@@ -236,8 +266,8 @@ export async function wavToMp3(data: ArrayBuffer): Promise<{ mp3: Blob; duration
     const left = new Int16Array(n);
     const right = new Int16Array(n);
     for (let i = 0; i < n; i++) {
-      left[i] = samples[(at + i) * channels];
-      right[i] = samples[(at + i) * channels + (channels > 1 ? 1 : 0)];
+      left[i] = samples[(at + i) * channels] * gain;
+      right[i] = samples[(at + i) * channels + (channels > 1 ? 1 : 0)] * gain;
     }
     parts.push(new Uint8Array(encoder.encodeBuffer(left, right)));
     await new Promise((done) => setTimeout(done)); // keeps the page responsive

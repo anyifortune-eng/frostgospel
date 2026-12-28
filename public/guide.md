@@ -38,7 +38,7 @@ If it stops after some hours, press the button again. **Disconnect** removes it 
 
 | Engine on the Create page | What it makes | Limits |
 |---|---|---|
-| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Made by ACE-Step, an open music engine, on Hugging Face. | Up to 4:00. About one song a day without a Hugging Face account, shared by people on the same network. Connect a free account for more. |
+| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Made by ACE-Step, an open music engine, on Hugging Face. | Up to 4:00. About two full songs a day without a Hugging Face account, shared by people on the same network. Connect a free account for more. |
 | **Instant** (no singing) | Music only, made quickly on our server, saved as WAV. Good for practice or for singing on yourself. | Up to 4:00. Uses 1 credit. |
 | **Lyria 4** (best + vocals) | A full song with real-sounding singing, made by Google. Needs sign-in. | Up to 4:00. Works only when the site owner has paid Google billing switched on. |
 | **Quick idea** (30-second clip) | A short clip by Google. Needs sign-in. | 30 seconds, MP3. Same billing rule. |
@@ -77,10 +77,10 @@ Claude cannot see your FrostGospel account, songs or recordings. Anyone who has 
 ## Get better singing
 
 - Choose **Free singer**. **Instant** has no singer.
-- Leave **Song length** on **Auto**. The app then gives every line enough time. Too many words in a short song sound like reading.
-- Keep each line short: one breath, about 6 to 10 syllables.
-- Write the style with 3 to 5 instruments, the singer, the speed and the key: "highlife praise, talking drum, bright guitars, bass, male singer, 108 BPM, G major".
-- Connect a free Hugging Face account. The app can then use the engine that plans the tune before it sings.
+- Leave **Song length** on **Auto**. The app gives every line enough time, brings the chorus back after each verse and after the bridge, and ends on the chorus. A full song is about three minutes. If you choose a short length, only some of the words are sung.
+- Writing your own words? Use [Verse 1], [Pre-Chorus], [Chorus], [Verse 2], [Bridge] and [Outro], each alone on its own line. To repeat the chorus, write [Chorus] with nothing under it.
+- Keep each line short: one breath, about 5 to 9 syllables.
+- Write the style with 4 or 5 instruments, the singer, the speed and the key: "modern Nigerian highlife praise, talking drum, bright clean guitars, warm bass, male singer, 108 BPM, G major". If you leave out the speed or key, the app chooses the usual one.
 - If a song is not good, make it again. Each try is different.
 
 ## Create a song

@@ -7,7 +7,6 @@ export interface SongPlan {
   caption: string;
   lyrics: string;
   seconds: number;
-  /** 0 or "" lets the engine choose. */
   bpm: number;
   key: string;
   language: "en" | "unknown";
@@ -31,6 +30,19 @@ export function keyOf(style: string): string {
   if (!m) return "";
   const sign = !m[2] ? "" : /^(#|♯|sharp)$/i.test(m[2]) ? "#" : "b";
   return `${m[1].toUpperCase()}${sign} ${m[3][0].toUpperCase()}${m[3].slice(1).toLowerCase()}`;
+}
+
+/** The usual speed of a style, when none is written. The engine keeps time much better when it is told. */
+export function usualSpeed(style: string): number {
+  const found = ([
+    [/afro-?beat|afropop|amapiano|dance/i, 112],
+    [/highlife|juju|praise|shout|celebrat|thanksgiv/i, 108],
+    [/reggae/i, 78],
+    [/worship|prayer|ballad|slow|solemn|soaking|hymn|lullaby/i, 72],
+    [/trap|drill|hip.?hop|rap/i, 88],
+    [/soul|r&b|contemporary|neo/i, 84],
+  ] as const).find(([word]) => word.test(style));
+  return found ? found[1] : 92;
 }
 
 /** One breath a line. Long lines are cut at a comma, or near the middle. */
@@ -84,6 +96,33 @@ export function readBlocks(lyrics: string): Block[] {
   return blocks;
 }
 
+const is = (b: Block | undefined, kind: RegExp) => Boolean(b && kind.test(b.tag));
+/**
+ * Gives the words the shape of a real song: the chorus comes back after every verse and after the bridge, and closes
+ * the song. An empty [Chorus] tag means "sing it again". A very short text is sung through twice.
+ */
+export function arrange(blocks: Block[]): Block[] {
+  const chorus = blocks.find((b) => is(b, /^chorus/i) && b.lines.length);
+  const filled = blocks.map((b) => (chorus && is(b, /^chorus/i) && !b.lines.length ? chorus : b));
+  if (!chorus) return filled;
+  const again = (): Block => ({ tag: "Chorus", lines: chorus.lines });
+  const out: Block[] = [];
+  filled.forEach((b, i) => {
+    out.push(b);
+    const next = filled.slice(i + 1).find((n) => n.lines.length);
+    if (b.lines.length && is(b, /^(verse|pre|bridge)/i) && !is(next, is(b, /^verse/i) ? /^(chorus|pre)/i : /^chorus/i)) out.push(again());
+  });
+  const verse = out.find((b) => is(b, /^verse/i) && b.lines.length);
+  const choruses = () => out.filter((b) => is(b, /^chorus/i)).length;
+  if (verse && sung(out) < 14) out.splice(out.findIndex((b) => is(b, /^outro/i)) + 1 ? out.findIndex((b) => is(b, /^outro/i)) : out.length, 0, verse, again());
+  if (choruses() === 2) {
+    const end = out.findIndex((b) => is(b, /^outro/i));
+    const last = out[(end < 0 ? out.length : end) - 1];
+    out.splice(end < 0 ? out.length : end, 0, ...(is(last, /^chorus/i) ? [{ tag: "Instrumental", lines: [] }] : []), again());
+  }
+  return out;
+}
+
 const sung = (blocks: Block[]) => blocks.reduce((n, b) => n + b.lines.length, 0);
 /** Two bars for each line, a short rest between parts, and room for the start and end. */
 function needs(blocks: Block[], bpm: number, tight = false): number {
@@ -95,12 +134,13 @@ const VOICES: Record<string, string> = { female: "female lead singer", male: "ma
 
 export function planSong(r: { style: string; lyrics: string; seconds: number; auto?: boolean; instrumental: boolean }, vocal: string): SongPlan {
   const style = r.style.replace(/\s+/g, " ").trim();
-  const bpm = speedOf(style);
-  const key = keyOf(style);
+  const bpm = speedOf(style) || usualSpeed(style);
+  const key = keyOf(style) || (/minor|sad|solemn|prayer|mourn/i.test(style) ? "A Minor" : "G Major");
   const asked = Math.max(15, Math.min(240, Math.round(r.seconds || 90)));
   if (r.instrumental) return { caption: `instrumental, no vocals, ${style}`.slice(0, 510), lyrics: "[Instrumental]", seconds: r.auto ? 120 : asked, bpm, key, language: "unknown", note: "" };
 
-  const all = readBlocks(r.lyrics.trim().slice(0, 6000));
+  const read = readBlocks(r.lyrics.trim().slice(0, 6000));
+  const all = r.auto ? arrange(read) : read.filter((b) => b.lines.length || !/^chorus/i.test(b.tag));
   const limit = r.auto ? 240 : asked;
   let kept = all;
   let note = "";
@@ -125,9 +165,9 @@ export function planSong(r: { style: string; lyrics: string; seconds: number; au
   }
   const lyrics = kept.map((b) => [`[${b.tag}]`, ...b.lines].join("\n")).join("\n\n").slice(0, 4000);
   const spoken = kept.some((b) => b.tag === "spoken word");
-  const caption = [VOICES[vocal] || "", style, spoken ? "" : "melodic sung vocals on the beat, in tune with the band"].filter(Boolean);
+  const caption = [VOICES[vocal] || "", style, spoken ? "" : /vintage|old.?time|lo-?fi|1\d\d\ds|acoustic only/i.test(style) ? "clear lead vocal up front, sung on the beat and in tune" : "clear lead vocal up front, sung on the beat and in tune, live instruments, polished modern studio production"].filter(Boolean);
   // The style is the part that may be cut, never the singing instruction at the end.
-  const room = 510 - caption.join(", ").length + style.length;
+  const room = 500 - caption.join(", ").length + style.length;
   const words = lyrics.toLowerCase().match(/\p{L}+/gu) || [];
   const english = words.filter((w) => /^(the|and|you|i|my|of|to|in|is|me|your|for|we|he|all|lord|jesus|na|dey|don|wey|go|am)$/.test(w)).length;
   return {
