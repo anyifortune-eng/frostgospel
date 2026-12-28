@@ -63,6 +63,7 @@ interface TrackInspectorProps {
   ) => Promise<void>;
   onRegenerateCover: (track: Track) => Promise<void>;
   onMasteredSaved?: (track: Track) => void;
+  onTimes?: (trackId: string, times: number[]) => void;
   onToast?: (text: string, type?: "ok" | "err") => void;
 }
 
@@ -94,6 +95,7 @@ export function TrackInspector({
   onEditTrack,
   onRegenerateCover,
   onMasteredSaved,
+  onTimes,
   onToast,
 }: TrackInspectorProps) {
   const [tab, setTab] = useState<"lyrics" | "studio">("lyrics");
@@ -466,7 +468,7 @@ export function TrackInspector({
           <div className="space-y-4">
             <PracticePanel track={track} onToast={onToast} />
             <MasterPanel track={track} onSaved={onMasteredSaved} onToast={onToast} />
-            <LyricVideoPanel track={track} onToast={onToast} />
+            <LyricVideoPanel track={track} onToast={onToast} onTimes={onTimes} />
             {onUseAsReference && (
               <SamplePanel
                 track={track}

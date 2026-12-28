@@ -130,6 +130,14 @@ function needs(blocks: Block[], bpm: number, tight = false): number {
   return Math.round((tight ? 6 : 14) + sung(blocks) * line + blocks.length * (tight ? 1 : 2.5));
 }
 
+/** Nigerian words or a Nigerian style: the singer should sound Nigerian too, not American. */
+export function isNigerian(style: string, lyrics: string): boolean {
+  if (/nigeria|naija|yoruba|igbo|hausa|pidgin|highlife|juju|fuji|afro-?beat|talking drum|ogene|efik|ibibio|edo\b|tiv\b/i.test(style)) return true;
+  const words = lyrics.toLowerCase().match(/[\p{L}']+/gu) || [];
+  const local = words.filter((w) => /^(na|dey|wey|abeg|una|sabi|wetin|dem|oluwa|olorun|baba|jesu|chineke|chukwu|imela|eze|ubangiji|yesu|yahweh|ese|mo|mi|gị|ka|wa)$/.test(w)).length;
+  return local >= 4 && local / Math.max(1, words.length) > 0.02;
+}
+
 const VOICES: Record<string, string> = { female: "female lead singer", male: "male lead singer", choir: "full gospel choir singing in harmony" };
 
 export function planSong(r: { style: string; lyrics: string; seconds: number; auto?: boolean; instrumental: boolean }, vocal: string): SongPlan {
@@ -165,7 +173,9 @@ export function planSong(r: { style: string; lyrics: string; seconds: number; au
   }
   const lyrics = kept.map((b) => [`[${b.tag}]`, ...b.lines].join("\n")).join("\n\n").slice(0, 4000);
   const spoken = kept.some((b) => b.tag === "spoken word");
-  const caption = [VOICES[vocal] || "", style, spoken ? "" : /vintage|old.?time|lo-?fi|1\d\d\ds|acoustic only/i.test(style) ? "clear lead vocal up front, sung on the beat and in tune" : "clear lead vocal up front, sung on the beat and in tune, live instruments, polished modern studio production"].filter(Boolean);
+  const local = isNigerian(style, lyrics);
+  const singer = VOICES[vocal] || (local && !/\b(female|male|choir|singer|lead|vocal)/i.test(style) ? "lead singer" : "");
+  const caption = [local ? (singer ? `Nigerian ${singer.replace("full ", "")}, warm Nigerian accent` : "Nigerian singers, warm Nigerian accent") : singer, style, spoken ? "" : /vintage|old.?time|lo-?fi|1\d\d\ds|acoustic only/i.test(style) ? "clear lead vocal up front, sung on the beat and in tune" : "clear lead vocal up front, sung on the beat and in tune, live instruments, polished modern studio production"].filter(Boolean);
   // The style is the part that may be cut, never the singing instruction at the end.
   const room = 500 - caption.join(", ").length + style.length;
   const words = lyrics.toLowerCase().match(/\p{L}+/gu) || [];

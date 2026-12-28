@@ -44,6 +44,7 @@ import { LibraryView } from "./components/LibraryView";
 import { LoadScreen } from "./components/LoadScreen";
 import { TrackCard } from "./components/TrackCard";
 import { WaveformPlayer } from "./components/WaveformPlayer";
+import { LyricsNow } from "./components/LyricsNow";
 import { EXPLORE_TEMPLATES } from "./data/presets";
 import { readJsonResponse } from "./lib/safeJson";
 import {
@@ -682,6 +683,9 @@ export default function App() {
     void runFreeSinger(song);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady]);
+
+  const [wordsOpen, setWordsOpen] = useState(false);
+  const keepLineTimes = (id: string, lineTimes: number[]) => setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, lineTimes } : t)));
 
   const runFreeSinger = async (c: ComposerState) => {
     const simple = c.mode !== "custom";
@@ -2618,6 +2622,7 @@ export default function App() {
                     onDownload={handleDownloadTrack}
                     onEditTrack={handleEditTrack}
                     onRegenerateCover={handleRegenerateCover}
+                    onTimes={keepLineTimes}
                     onMasteredSaved={(saved) => setTracks((prev) => [saved, ...prev])}
                     onToast={showToast}
                   />
@@ -2648,8 +2653,12 @@ export default function App() {
           }
           onOpenInStudio={handleOpenInStudio}
           onDownload={handleDownloadTrack}
+          onOpenWords={() => setWordsOpen(true)}
           audioRef={audioRef}
         />
+      )}
+      {wordsOpen && activeTrack && !activeTrack.instrumental && activeTrack.lyrics.trim() && (
+        <LyricsNow key={activeTrack.id} track={activeTrack} audioRef={audioRef} isPlaying={isPlaying} onTogglePlay={() => setIsPlaying((p) => !p)} onTimes={keepLineTimes} onClose={() => setWordsOpen(false)} />
       )}
 
       {/* Phone tab bar (like Suno and BandLab): the main places one tap away. */}

@@ -1,27 +1,30 @@
 import { Film, Loader2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { saveBlob } from "../lib/download";
+import { getLineTimes } from "../lib/lineTimes";
 import { makeLyricVideo, pickVideoMimeType } from "../lib/lyricVideo";
 import type { Track } from "../types";
 
 interface LyricVideoPanelProps {
   track: Track;
   onToast?: (text: string, type?: "ok" | "err") => void;
+  onTimes?: (trackId: string, times: number[]) => void;
 }
 
-/** "Make lyric video": records a 9:16 video of the song with cover, waveform and lyrics. Free, on-device. */
-export function LyricVideoPanel({ track, onToast }: LyricVideoPanelProps) {
+/** "Make lyric video": makes a 9:16 video of the song with cover, waveform and lit words. Free, on-device. */
+export function LyricVideoPanel({ track, onToast, onTimes }: LyricVideoPanelProps) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [stage, setStage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const supported = typeof window !== "undefined" && Boolean(pickVideoMimeType());
+  const supported = typeof window !== "undefined" && (typeof VideoEncoder !== "undefined" || Boolean(pickVideoMimeType()));
 
   const safeName = track.title.replace(/[^a-z0-9-_ ]+/gi, "").trim().slice(0, 48) || "FrostGospel";
-  const minutes = track.durationSec ? Math.max(1, Math.round(track.durationSec / 60)) : null;
 
   const run = async () => {
     setBusy(true);
+    setStage("Loading the song");
     setError(null);
     setProgress(0);
     const controller = new AbortController();
@@ -29,8 +32,15 @@ export function LyricVideoPanel({ track, onToast }: LyricVideoPanelProps) {
     try {
       const res = await fetch(track.audioUrl);
       if (!res.ok) throw new Error("Could not load this song's audio.");
+      const audio = await res.arrayBuffer();
+      setStage("Listening for the words");
+      const words = !track.instrumental && track.lyrics && track.durationSec ? await getLineTimes(track, track.durationSec) : null;
+      if (controller.signal.aborted) throw new Error("Lyric video cancelled.");
+      if (words && !words.guessed) onTimes?.(track.id, words.times);
+      setStage("Making your video");
       const { blob, mimeType } = await makeLyricVideo({
-        audio: await res.arrayBuffer(),
+        audio,
+        lineTimes: words?.times,
         title: track.title,
         lyrics: track.instrumental ? "" : track.lyrics,
         coverUrl: track.coverUrl || undefined,
@@ -58,8 +68,8 @@ export function LyricVideoPanel({ track, onToast }: LyricVideoPanelProps) {
         <span className="ml-auto text-[10px] text-slate-500">Free, made on your device</span>
       </div>
       <p className="text-[11px] text-slate-400">
-        A tall (9:16) video with the cover, a moving waveform and the lyrics, ready for WhatsApp Status, TikTok or Reels.
-        It plays the song once while recording{minutes ? `, so it takes about ${minutes} min` : ""}. Keep this screen open.
+        A tall (9:16) video with the cover and the words lighting up as they are sung, ready for WhatsApp Status, TikTok or
+        Reels. Keep this screen open while it is made.
       </p>
       {!supported && (
         <p className="text-[11px] text-amber-300">This browser can't record video. Try Chrome on Android or a computer.</p>
@@ -72,7 +82,7 @@ export function LyricVideoPanel({ track, onToast }: LyricVideoPanelProps) {
           </div>
           <div className="flex items-center gap-2">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[#7DD3FC]" />
-            <span className="text-[11px] text-slate-300">Recording... {Math.round(progress * 100)}%</span>
+            <span className="text-[11px] text-slate-300">{stage}... {Math.round(progress * 100)}%</span>
             <button
               type="button"
               onClick={() => abortRef.current?.abort()}

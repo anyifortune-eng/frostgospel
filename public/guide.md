@@ -178,7 +178,8 @@ These work on every song, on your own device, with no credits:
 |---|---|
 | **Choir practice** | Speed from 50 to 125%, key up or down 6 steps, repeat one part. **Save for choir** gives you a file to send to singers. |
 | **Master this song** | Makes the song loud and clear, with 4 styles and a strength slider. **Download WAV** when done. |
-| **Lyric video** | Records a tall video with the cover and moving words, for WhatsApp status or TikTok |
+| **Lyric video** | Makes a tall video with the cover and the words lighting up as they are sung, for WhatsApp status or TikTok. It is made on your device, usually much faster than the length of the song |
+| **Words** (the microphone in the player) | Full-screen words that light up as they are sung. Press a line to jump to it. Press **Fix the timing**, then press once as each line starts, to set the timing yourself |
 | **Sample & Mashup** | Cut a part or blend two songs. Making a new song from the result needs Lyria. |
 
 ## Studio

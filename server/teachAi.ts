@@ -220,6 +220,28 @@ const loadClaim = async (id: string) => (await loadUser(`s_teachrw_claim_${id}`)
 const saveClaim = (c: Claim) => saveUser(`s_teachrw_claim_${c.id}`, c as unknown as Record<string, unknown>);
 const allClaims = async () => (await Promise.all((await claimList()).map(loadClaim))).filter((c): c is Claim => Boolean(c?.pid));
 
+/** For the Admin AI: every song given to "Teach our AI", newest first, without private details. */
+export async function teachSongsForAdmin() {
+  return (await all()).map((s) => ({ id: s.id, title: s.title, singers: s.singers, writer: s.writer, language: s.language, status: s.status, source: s.source || "upload", seconds: s.seconds || null, sentAt: s.createdAt, hasWords: Boolean(s.lyrics), givenByOwner: s.email === currentContext().email && Boolean(s.email) }));
+}
+
+/** True when the owner's own words say whose song it is. The Admin AI cannot approve a song without this. */
+export const saysWhoseSong = (ownerWords: string): boolean =>
+  !/\b(not|isn'?t|wasn'?t|aren'?t|never|someone else'?s|another artist)\b[^.!?\n]{0,25}\b(my|our|own|mine|hymns?|sang|sung|wrote|listened|song|permission)\b/i.test(ownerWords) &&
+  /\b(my own|our own|their own|(his|her) own|i (actually |just |really )*(sang|sung|wrote|made|composed)|we (sang|wrote|made|composed)|made (it|them) up|old hymns?|(is|are|it'?s) mine|i (have |'ve )?listened)\b/i.test(ownerWords);
+
+/** The Admin AI's approve or decline. `ownerWords` is what the owner typed, never what the AI wrote. */
+export async function decideTeachSong(id: string, status: unknown, ownerWords: string): Promise<{ error: string } | { ok: true; title: string; status: TeachStatus }> {
+  if (status !== "approved" && status !== "declined") return { error: "Choose approved or declined." };
+  const s = ID_RE.test(id) ? await load(id) : null;
+  if (!s?.title) return { error: "That song was not found. List the songs and use the id." };
+  if (status === "approved" && !saysWhoseSong(ownerWords)) return { error: "Not approved. First ask the owner to say whose song it is: his own song, words he made up, or an old hymn. Another artist's song can't be used." };
+  const mine = Boolean(s.email) && s.email === currentContext().email;
+  if (status === "approved" && !mine && !/\blisten(ed)?\b/i.test(ownerWords)) return { error: "Not approved. This song came from someone else, so the owner must first listen to it in Admin > Teach our AI and say he has listened." };
+  save({ ...s, status });
+  return { ok: true, title: s.title, status };
+}
+
 async function remove(s: TeachSong): Promise<void> {
   await changeList((ids) => ids.filter((i) => i !== s.id));
   saveUser(`s_teach_${s.id}`, { removed: true });

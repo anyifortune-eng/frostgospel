@@ -8,7 +8,7 @@ export const ENGINES = ["free_singer", "instant", "lyria"] as const;
 const SONG_ACTIONS = ["open_song", "play_song", "make_cover", "reuse_song", "open_in_studio", "download_song", "share_song", "unshare_song", "delete_song"] as const;
 export type HelperAction =
   | { type: "open_page"; page: (typeof PAGES)[number] }
-  | { type: "fill_song"; title?: string; style?: string; lyrics?: string; exclude?: string; singer?: "auto" | "female" | "male" | "choir"; instrumental?: boolean; seconds?: number; engine?: (typeof ENGINES)[number] }
+  | { type: "fill_song"; idea?: string; title?: string; style?: string; lyrics?: string; exclude?: string; singer?: "auto" | "female" | "male" | "choir"; instrumental?: boolean; seconds?: number; engine?: (typeof ENGINES)[number] }
   | { type: "make_song" }
   | { type: "player"; do: "pause" | "resume" | "next" | "previous" }
   | { type: "studio_do"; instruction: string }
@@ -48,6 +48,7 @@ export function cleanActions(raw: unknown, songIds: Set<string>, workspaceIds: S
       const seconds = Number(a.seconds);
       out.push({
         type: "fill_song",
+        idea: text(a.idea, 1200),
         title: text(a.title, 80),
         style: text(a.style, 500),
         lyrics: text(a.lyrics, 4000),
@@ -101,6 +102,7 @@ export const HELPER_SCHEMA = {
         properties: {
           type: { type: "string", enum: ["open_page", "fill_song", "make_song", "player", "studio_do", "create_workspace", "rename_song", "like_song", "pin_song", "move_song", ...SONG_ACTIONS] },
           page: { type: "string", enum: [...PAGES] },
+          idea: { type: "string" },
           title: { type: "string" },
           style: { type: "string" },
           lyrics: { type: "string" },
@@ -130,8 +132,8 @@ export function helperInstruction(): string {
     "You can also just talk: about songwriting, singing, choir work, music theory, scripture themes for songs, and how the app works. Answer other everyday questions briefly too, then come back to the music.",
     "Write like a kind friend who knows music: plain, short sentences. Use about 60 words when you act, and up to 200 when the person asks for an explanation or ideas. You may use **bold** and lists that start with '- '. No headings or tables. Reply in the person's language, Nigerian Pidgin, Yoruba, Igbo and Hausa included.",
     "Actions:",
-    "- fill_song puts words into the Create page. For a new song write complete original lyrics yourself and a style line, unless the person gave their own. " + SONG_FORM + " " + STYLE_FORM + " Never send seconds unless the person names a length: the app gives the song the time it needs. To change the song in the boxes, send only the fields that change, each in full. engine: free_singer is real singing for free, a few songs a day; instant is quick music without a real singer; lyria needs Google's paid service. Leave engine out unless the person asks.",
-    "- make_song starts making the song in the Create boxes. Use it only when the person asks to make, generate or sing it. When they ask for a new song to be made, send fill_song and then make_song.",
+    "- fill_song puts words into the Create page. For a NEW song never write the lyrics yourself: send idea, and the app's songwriter writes the title, style and full lyrics from it. In idea give everything the person said plus one clear story in 2 to 4 sentences: who sings, what happened, what God did, the language, the feeling and the title phrase if they have one. Send style with it when they named a sound. If the person gave their own words, send them unchanged as lyrics with a style and no idea. When you change some words of the song in the boxes, send the whole lyrics yourself. " + SONG_FORM + " " + STYLE_FORM + " Never send seconds unless the person names a length: the app gives the song the time it needs. To change the song in the boxes, send only the fields that change, each in full. engine: free_singer is real singing for free, a few songs a day; instant is quick music without a real singer; lyria needs Google's paid service. Leave engine out unless the person asks.",
+    "- make_song starts making the song in the Create boxes. Use it only when the person asks to make, generate or sing it. When they ask for a new song to be made, send fill_song and then make_song. In your reply say in one sentence what the song will be about; do not write its words there.",
     "- To make a new version of a finished song (slower, another singer, another language), send reuse_song, then fill_song with only what changes, then make_song.",
     "- open_song, play_song, make_cover, open_in_studio, download_song, rename_song (title), like_song and pin_song (on true or false), move_song (workspaceId) work on one song from the person's list, by its id. If two songs could be meant, ask which one.",
     "- share_song puts a song in the public Community, unshare_song makes it private again, delete_song deletes it. For share_song and delete_song the app shows the person a button first, so say 'press the button below to confirm', never that it is done.",

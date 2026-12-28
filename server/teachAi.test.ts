@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import express from "express";
 import multer from "multer";
-import { analyseWav, cleanPhone, registerTeachRoutes, readForm, soundTypeOf, streakOf, whyNotCounted } from "./teachAi.ts";
+import { saysWhoseSong, analyseWav, cleanPhone, registerTeachRoutes, readForm, soundTypeOf, streakOf, whyNotCounted } from "./teachAi.ts";
 import { flushWrites, initStore, requestContext } from "./store.ts";
 
 const wav = Buffer.concat([Buffer.from("RIFF\0\0\0\0WAVEfmt "), Buffer.alloc(2000)]);
@@ -189,6 +189,11 @@ await phone("dan", danClaim.id, { phone: "08031234567", adult: true });
 const flagged = (await (await call("boss", "/api/admin/teach/rewards")).json()).claims.find((c: { id: string }) => c.id === danClaim.id);
 assert.equal(flagged.sameNumberOnOtherAccounts, 1);
 assert.equal((await (await decide(danClaim.id, { status: "declined" })).json()).status, "declined");
+
+// The Admin AI approves only after the owner's own words say whose song it is.
+for (const ok of ["Approve them, I sang them myself", "they are my own songs", "it's an old hymn", "I'm the one that actually just sang it myself. I actually just sang it"]) assert.ok(saysWhoseSong(ok), ok);
+for (const no of ["approve everything", "approve them now", "it is not my own song", "I didn't, it is someone else's song"]) assert.equal(saysWhoseSong(no), false, no);
+
 await flushWrites();
 server.close();
 console.log("Teach our AI: all checks passed");

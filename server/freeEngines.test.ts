@@ -21,7 +21,7 @@ async function main() {
   assert.ok(auto.seconds >= 95 && auto.seconds <= 150, `16 lines need about two minutes, got ${auto.seconds}`);
   assert.deepEqual([auto.bpm, auto.key, auto.language, auto.note], [100, "G Major", "en", ""]);
   assert.ok(auto.lyrics.startsWith("[Verse 1]\n") && auto.lyrics.includes("[Chorus]\n") && !auto.lyrics.includes("|"));
-  assert.ok(auto.caption.startsWith("male lead singer") && /sung on the beat/.test(auto.caption));
+  assert.ok(auto.caption.startsWith("Nigerian male lead singer") && /sung on the beat/.test(auto.caption));
   // The shape of a real song: the chorus comes back after every verse, after the bridge, and at the end.
   const shape = (words: string) => planSong({ ...song, auto: true, lyrics: words }, "auto").lyrics.match(/\[.+?\]/g)!.join("");
   const part = (tag: string, n = 4) => `[${tag}]\n${Array.from({ length: n }, (_, i) => `${tag} line of praise ${i}`).join("\n")}\n\n`;

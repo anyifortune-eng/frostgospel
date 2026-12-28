@@ -141,6 +141,8 @@ export interface Track {
   liked: boolean;
   pinned: boolean;
   isPublic?: boolean;
+  /** When each sung line starts, in seconds. */
+  lineTimes?: number[];
   createdAt: string;
 }
 

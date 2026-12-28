@@ -56,6 +56,7 @@ interface AdminPanelProps {
 type AdminTab = "ai" | "settings" | "promos" | "tracks" | "teach";
 
 const QUICK_AI_COMMANDS = [
+  "Approve my recordings in Teach our AI. I sang them myself and they are my own songs.",
   "Give me a quick overview of FrostGospel right now.",
   "Add a new custom setting called Welcome Bonus Enabled set to true.",
   "Create a promo code LAUNCH50 worth 50 credits.",
@@ -266,7 +267,7 @@ export function AdminPanel({
       const res = await fetch("/api/admin/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ message: text, history: messages.slice(-8).map((m) => ({ role: m.role, text: m.text })) }),
       });
       const data = await readJsonResponse<{
         error?: string;

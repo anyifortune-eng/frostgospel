@@ -3,6 +3,7 @@ import {
   Download,
   Heart,
   ListMusic,
+  MicVocal,
   Pause,
   Play,
   Repeat,
@@ -31,6 +32,8 @@ interface WaveformPlayerProps {
   onOpenInspector: (track: Track) => void;
   onOpenInStudio?: (track: Track) => void;
   onDownload?: (track: Track) => void;
+  /** Opens the words that light up as they are sung. */
+  onOpenWords: () => void;
   audioRef: React.RefObject<HTMLAudioElement | null>;
 }
 
@@ -60,6 +63,7 @@ export function WaveformPlayer({
   onOpenInspector,
   onOpenInStudio,
   onDownload,
+  onOpenWords,
   audioRef,
 }: WaveformPlayerProps) {
   const [currentTime, setCurrentTime] = useState(0);
@@ -290,6 +294,11 @@ export function WaveformPlayer({
           </div>
         </button>
         <div className="ml-auto flex items-center gap-0.5 shrink-0">
+          {!track.instrumental && track.lyrics.trim() && (
+            <button type="button" onClick={onOpenWords} aria-label="Show the words as they are sung" title="Words" className="p-2 rounded-md text-slate-400 hover:text-[#7DD3FC] transition-colors">
+              <MicVocal className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onToggleLike(track)}
