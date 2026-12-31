@@ -1,6 +1,6 @@
 # FrostGospel handoff
 
-> **Live progress log: see `PROGRESS.md`** (what is done, what is being done now, what is next). Read it before this file.
+> **New-feature plan: see `ROADMAP.md`.** **Live progress log: see `PROGRESS.md`** (what is done, what is being done now, what is next). Read it before this file.
 
 Read `AGENTS.md` first (the rules), then this file. Read this first if you are an AI (or a person) picking the project up. It says where work stopped, what is left, how to check things, and the rules from the owner.
 
