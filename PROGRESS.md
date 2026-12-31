@@ -1,0 +1,34 @@
+# PROGRESS.md: live log (newest entries at the top of the log)
+
+**Read this first.** Fortune/Tonia asked for a running note so work can continue on another phone or with another AI without re-checking everything. Every finished step is written here and pushed to GitHub `main` straight away. Rules for working are in `AGENTS.md` and `HANDOFF.md`. This file only says where the current job stands.
+
+## The job (asked 31 Dec 2026, Lagos)
+1. **Your own voice in songs.** Today "Generate Song from My Voice" only lets the AI listen to a clip (`ai-ear`) or lays the raw recording over the band (`blend-recording`). Nothing makes the AI singer sound like the person.
+2. **An AI that learns**: song ratings, helper memory (like Claude's memory), learning from Teach songs.
+3. **Helper shows its steps** (what it is searching, remembering, writing) and **can search the web for free**.
+4. **Helper feels like starting over each time** (fix with memory).
+5. **Songs sound too basic**: instruments and beats do not follow each other (fix the music engine).
+Everything must be free tools. Be honest about what was and was not tested.
+
+## Status
+
+| # | Step | State |
+|---|------|-------|
+| 0 | This progress note | done (31 Dec 12:30) |
+| 1 | Research: free web search for the helper | next |
+| 2 | Research and measure: why songs sound basic and off the beat | next |
+| 3 | Helper memory across chats (what I remember about you, can see and delete) | not started |
+| 4 | Helper shows steps, including web search and sources | not started |
+| 5 | Helper web search (free) | not started |
+| 6 | Song fixes: beat and instruments | not started |
+| 7 | Rate every song, save what works | not started |
+| 8 | My voice (Seed-VC) | needs the Hugging Face Space first (see below) |
+
+## What I found (31 Dec 2026)
+- **Helper** is `POST /api/assistant` in `server.ts` (about line 4063); instructions are `helperInstruction()` in `server/assistant.ts`; chats are saved per member by `server/helperChats.ts` (`s_help_<pid>`); screen is `src/components/HelperChat.tsx`. Each request sends only the last 20 messages of the CURRENT chat, the screen state, the newest 40 songs and the app guide. A new chat starts blank, and nothing is remembered between chats. That is why it feels like starting over. The server already streams `step` events ("Looking at this page", "Reading our chat and thinking", "Writing the words"), so the steps display exists and can be extended.
+- **My voice**: `OWN_SINGER` in `src/lib/freeSinger.ts` is still empty. The Hugging Face Space in `singer-space/` has not been created, so the quality engine and any voice conversion cannot run yet. Seed-VC (zero-shot, 1 to 30 s of the voice, singing model at 44.1 kHz) is the free route; its README states no licence, so check before shipping. Real step zero is the owner making the Space (see HANDOFF "Our own singing engine").
+- **No song rating buttons exist** (nothing is recorded about which songs people like).
+- **Teach our AI** is built (sing in app, daily streak, owner reward desk). Approved songs can later train a LoRA (needs 16 GB or more of graphics memory).
+
+## Log
+- 31 Dec 12:30: created this file. Started the helper and music-engine research.
