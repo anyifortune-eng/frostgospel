@@ -15,14 +15,14 @@ Everything must be free tools. Be honest about what was and was not tested.
 | # | Step | State |
 |---|------|-------|
 | 0 | This progress note | done (31 Dec 12:30) |
-| 1 | Research: free web search for the helper | next |
-| 2 | Research and measure: why songs sound basic and off the beat | next |
-| 3 | Helper memory across chats (what I remember about you, can see and delete) | not started |
-| 4 | Helper shows steps, including web search and sources | not started |
-| 5 | Helper web search (free) | not started |
-| 6 | Song fixes: beat and instruments | not started |
-| 7 | Rate every song, save what works | not started |
-| 8 | My voice (Seed-VC) | needs the Hugging Face Space first (see below) |
+| 1 | Research: free web search for the helper | done (31 Dec) |
+| 2 | Research and measure: why songs sound basic and off the beat | partly: one cause found and fixed, a real song still has to be heard |
+| 3 | Helper memory across chats (see, delete, switch off) | done (31 Dec) |
+| 4 | Helper shows steps, including web search and sources | done (31 Dec) |
+| 5 | Helper web search (free) | done (31 Dec) |
+| 6 | Song fixes: beat and instruments | engines that drift off the beat removed; the rest needs the own engine (step 8) |
+| 7 | Rate every song, save what works | done (31 Dec) |
+| 8 | My voice (Seed-VC) and own engine | needs the Hugging Face Space first (owner's login), see below |
 
 ## What I found (31 Dec 2026)
 - **Helper** is `POST /api/assistant` in `server.ts` (about line 4063); instructions are `helperInstruction()` in `server/assistant.ts`; chats are saved per member by `server/helperChats.ts` (`s_help_<pid>`); screen is `src/components/HelperChat.tsx`. Each request sends only the last 20 messages of the CURRENT chat, the screen state, the newest 40 songs and the app guide. A new chat starts blank, and nothing is remembered between chats. That is why it feels like starting over. The server already streams `step` events ("Looking at this page", "Reading our chat and thinking", "Writing the words"), so the steps display exists and can be extended.
@@ -31,4 +31,6 @@ Everything must be free tools. Be honest about what was and was not tested.
 - **Teach our AI** is built (sing in app, daily streak, owner reward desk). Approved songs can later train a LoRA (needs 16 GB or more of graphics memory).
 
 ## Log
+- 31 Dec 15:10 (Claude, the longer chat): steps 1, 3, 4, 5 and 7 built and tested. **Memory:** `server/helperMemory.ts` (`s_mem_<pid>`, at most 40 notes, never numbers, contacts or passwords), panel `src/components/HelperMemoryPanel.tsx`; a new chat also sees the end of the last 3 chats. **Web search:** `server/webSearch.ts`: Bible verses from bible-api.com, then Tavily with no key (light use), then Wikipedia. Google Search is NOT in the free Gemini plan. For more searches the owner can add a free `TAVILY_API_KEY` (1,000 a month, no card) in Render > Environment. The helper writes `look_up` first, the server searches, then asks the AI again; notes are never taken from web pages. **Steps:** stay under each answer as "What I did", with links to the pages read. **Ratings:** `server/ratings.ts`, `src/components/SongRating.tsx`; `tasteOf` goes to the songwriter and helper; Admin AI has `get_song_ratings`; each song now stores which `engine` made it. **Beat:** `victor/ace-step-jam` and the first ACE-Step were removed from `freeSinger.ts`: they answered when the good pages were used up, and drift off the beat. Now the person sees when free time comes back.
+  Tested: all `npm test` suites, phone-size Chromium with a stand-in for Gemini and the singer, and a REAL Wikipedia search. Not tested: real Gemini choosing to search or remember, and a real song (this computer's free singing time and Tavily keyless were both used up).
 - 31 Dec 12:30: created this file. Started the helper and music-engine research.

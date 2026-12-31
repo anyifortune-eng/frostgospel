@@ -4,6 +4,8 @@ export interface HelperAnswer {
   reply: string;
   actions: HelperAction[];
   suggestions: string[];
+  sources?: Array<{ title: string; url: string }>;
+  noted?: { added: string[]; removed: string[] };
   chat: { id: string; title: string };
 }
 export interface HelperStep {

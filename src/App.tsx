@@ -687,6 +687,20 @@ export default function App() {
   const [wordsOpen, setWordsOpen] = useState(false);
   const keepLineTimes = (id: string, lineTimes: number[]) => setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, lineTimes } : t)));
 
+  const rateSong = (track: Track, rating: 1 | -1 | 0, ratingWhy: NonNullable<Track["ratingWhy"]>) => {
+    const old = { rating: track.rating, ratingWhy: track.ratingWhy };
+    const put = (v: Partial<Track>) => setTracks((prev) => prev.map((t) => (t.id === track.id ? { ...t, ...v } : t)));
+    put({ rating: rating || undefined, ratingWhy: rating ? ratingWhy : undefined });
+    void fetch(`/api/tracks/${track.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rating, ratingWhy }) })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+      })
+      .catch(() => {
+        put(old);
+        showToast("Your rating could not be saved. Please try again.", "err");
+      });
+  };
+
   const runFreeSinger = async (c: ComposerState) => {
     const simple = c.mode !== "custom";
     const step = (id: string, label: string, detail: string, status: GenerationStep["status"]) =>
@@ -749,6 +763,7 @@ export default function App() {
         instrumental: String(c.instrumental),
         vocalGender: c.vocalGender,
         workspaceId: c.workspaceId,
+        engine: song.engine,
       }))
         form.append(k, v);
       const res = await fetch("/api/tracks/save-generated", { method: "POST", body: form });
@@ -2648,6 +2663,7 @@ export default function App() {
                     onEditTrack={handleEditTrack}
                     onRegenerateCover={handleRegenerateCover}
                     onTimes={keepLineTimes}
+                    onRate={rateSong}
                     onMasteredSaved={(saved) => setTracks((prev) => [saved, ...prev])}
                     onToast={showToast}
                   />

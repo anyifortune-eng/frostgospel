@@ -9,6 +9,8 @@ export interface HelperMessage {
   text: string;
   /** What the app really did after this reply, in plain words. */
   done?: string[];
+  /** Pages the answer was read from. */
+  sources?: Array<{ title: string; url: string }>;
 }
 export interface HelperChatRecord {
   id: string;
@@ -61,13 +63,21 @@ export async function chatMessages(pid: string, id: unknown): Promise<HelperMess
   return typeof id === "string" && ID_RE.test(id) ? (await read(pid)).find((c) => c.id === id)?.messages || [] : [];
 }
 
+/** The end of the person's other recent chats, so a new chat does not start from nothing. */
+export async function otherChats(pid: string, id: unknown): Promise<string[]> {
+  return (await read(pid))
+    .filter((c) => c.id !== id && c.messages.length)
+    .slice(0, 3)
+    .map((c) => `"${c.title}" (${c.at.slice(0, 10)}): ${c.messages.slice(-2).map((m) => `${m.from === "helper" ? "Helper" : "Person"}: ${m.text.replace(/\s+/g, " ").slice(0, 260)}`).join(" / ")}`);
+}
+
 /** Keeps a question with its answer. Starts a new chat when there is no chat with this id. */
-export function keepExchange(pid: string, id: unknown, question: string, answer: string): Promise<{ id: string; title: string }> {
+export function keepExchange(pid: string, id: unknown, question: string, answer: string, sources: HelperMessage["sources"] = []): Promise<{ id: string; title: string }> {
   return change(pid, (chats) => {
     const at = new Date().toISOString();
     const old = chats.find((c) => c.id === id);
     const chat: HelperChatRecord = old || { id: crypto.randomBytes(8).toString("hex"), title: titleOf(question), at, messages: [] };
-    const next = { ...chat, at, messages: [...chat.messages, { from: "person" as const, text: question }, { from: "helper" as const, text: answer }] };
+    const next = { ...chat, at, messages: [...chat.messages, { from: "person" as const, text: question }, { from: "helper" as const, text: answer, ...(sources.length ? { sources } : {}) }] };
     return { chats: [next, ...chats.filter((c) => c !== old)], result: { id: next.id, title: next.title } };
   });
 }

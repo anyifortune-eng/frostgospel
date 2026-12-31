@@ -1,7 +1,8 @@
-import { ArrowUp, Check, ChevronLeft, Copy, History, Loader2, Maximize2, Mic, PanelRight, Pencil, Sparkles, Square, SquarePen, Trash2, Volume2, X } from "lucide-react";
+import { ArrowUp, Brain, Check, ChevronLeft, Copy, History, Loader2, Maximize2, Mic, PanelRight, Pencil, Sparkles, Square, SquarePen, Trash2, Volume2, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { HelperAction } from "../../server/assistant";
 import { askHelper, type HelperStep } from "../lib/helperStream";
+import { HelperMemoryPanel } from "./HelperMemoryPanel";
 
 export interface HelperConfirm {
   question: string;
@@ -40,6 +41,9 @@ interface Message {
   from: "person" | "helper";
   text: string;
   done?: string[];
+  /** What it did to find the answer, and the pages it read. */
+  steps?: HelperStep[];
+  sources?: Array<{ title: string; url: string }>;
   confirm?: HelperConfirm[];
   undo?: () => void;
   moved?: boolean;
@@ -110,6 +114,7 @@ export function HelperChat({ open, signedIn, onSignIn, onClose, side, onSide, ge
   const [chats, setChats] = useState<ChatName[]>([]);
   const [showChats, setShowChats] = useState(false);
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
+  const [showMemory, setShowMemory] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
@@ -194,11 +199,15 @@ export function HelperChat({ open, signedIn, onSignIn, onClose, side, onSide, ge
     setSuggestions([]);
     setNotice("");
     setLive({ steps: [], reply: "" });
+    let steps: HelperStep[] = [];
     try {
       const answer = await askHelper(
         { text, chatId, now: app.current.getNow() },
         {
-          step: (s) => setLive((l) => l && { ...l, steps: s.id && l.steps.some((o) => o.id === s.id) ? l.steps.map((o) => (o.id === s.id ? s : o)) : [...l.steps, s] }),
+          step: (s) => {
+            steps = s.id && steps.some((o) => o.id === s.id) ? steps.map((o) => (o.id === s.id ? s : o)) : [...steps, s];
+            setLive((l) => l && { ...l, steps });
+          },
           reply: (reply) => setLive((l) => l && { ...l, reply }),
         }
       );
@@ -206,7 +215,7 @@ export function HelperChat({ open, signedIn, onSignIn, onClose, side, onSide, ge
       remember(answer.chat.id);
       setChats((all) => [{ ...answer.chat, at: new Date().toISOString() }, ...all.filter((c) => c.id !== answer.chat.id)]);
       const outcome = answer.actions.length ? app.current.onActions(answer.actions) : null;
-      setMessages((m) => [...m, { from: "helper", text: answer.reply, ...outcome, song: outcome?.done.includes("Started making the song") }]);
+      setMessages((m) => [...m, { from: "helper", text: answer.reply, ...outcome, steps, sources: answer.sources, song: outcome?.done.includes("Started making the song") }]);
       setSuggestions(answer.suggestions);
       saveDone(answer.chat.id, outcome?.done || []);
       if (outcome?.moved && wide()) onSide(true);
@@ -344,8 +353,13 @@ export function HelperChat({ open, signedIn, onSignIn, onClose, side, onSide, ge
             </button>
           </div>
           {names}
+          <button type="button" onClick={() => setShowMemory(true)} className="m-2 inline-flex items-center gap-2 rounded-lg px-3 py-3 text-sm text-slate-200 hover:bg-white/[0.07]">
+            <Brain className="w-4 h-4" /> What I remember about you
+          </button>
         </aside>
       )}
+
+      {showMemory && <HelperMemoryPanel onClose={() => setShowMemory(false)} />}
 
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="flex items-center gap-1 px-2 h-14 shrink-0 border-b border-white/[0.07]">
@@ -396,7 +410,28 @@ export function HelperChat({ open, signedIn, onSignIn, onClose, side, onSide, ge
                 </div>
               ) : (
                 <div key={i} className="space-y-2.5 break-words">
+                  {!!m.steps?.length && (
+                    <details className="text-[13px] text-slate-400">
+                      <summary className="cursor-pointer py-1 hover:text-white">What I did ({m.steps.length} steps)</summary>
+                      <ul className="space-y-1 pt-1">
+                        {m.steps.map((s, n) => (
+                          <li key={n} className="flex gap-2"><Check className="w-3.5 h-3.5 mt-1 shrink-0 text-[#7DD3FC]" /><span className="min-w-0">{s.text}{s.detail && <span className="block italic text-slate-300">{s.detail}</span>}</span></li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                   {m.failed ? <p className="text-rose-200">{m.text}</p> : <Words text={m.text} />}
+                  {!!m.sources?.length && (
+                    <p className="text-[13px] text-slate-400">
+                      Read from:{" "}
+                      {m.sources.map((s, n) => (
+                        <Fragment key={s.url}>
+                          {n > 0 && ", "}
+                          <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="text-[#7DD3FC] underline underline-offset-2 hover:text-white">{s.title}</a>
+                        </Fragment>
+                      ))}
+                    </p>
+                  )}
                   {!!m.done?.length && (
                     <ul className="space-y-1 text-[13px] text-slate-300">
                       {m.done.map((d, n) => (

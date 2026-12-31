@@ -98,7 +98,7 @@ async function fetchAudioBytes(url: string): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
-export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: Status): Promise<{ mp3: Blob; durationSec: number; note: string; sung: string }> {
+export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: Status): Promise<{ mp3: Blob; durationSec: number; note: string; sung: string; engine: string }> {
   const plan = planSong(r, vocal);
   const { caption, lyrics, seconds } = plan;
   // Checked 28 Dec 2026. This page runs ACE-Step 1.5 as its makers do (it plans the tune, takes speed and key, timing
@@ -153,17 +153,17 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
       300_000,
       onStatus
     );
-  // Last choices: "jam" runs the big model with the wrong timing setting (1 instead of 3) and no planning. Its songs
-  // drift off the beat, so it is only better than no song at all.
-  const jam = () => ask("victor/ace-step-jam", "/generate", { prompt: caption, lyrics, audio_duration: seconds, infer_step: 12 }, 240_000, onStatus);
-  const old = () => ask("ACE-Music/ACE-Step", "/__call__", { audio_duration: seconds, prompt: caption, lyrics, infer_step: 40, guidance_scale: 15, manual_seeds: null }, 300_000, onStatus);
+  // Two more pages were here until 31 Dec 2026 (victor/ace-step-jam and the first ACE-Step). They need less free time,
+  // so they answered when the good pages said "used up", and their songs drift off the beat. No song is better: the
+  // person sees when the free time comes back.
   const ours = () =>
     ask(OWN_SINGER, "/sing", { caption, lyrics, seconds, bpm: plan.bpm, key: plan.key, language: plan.language, seed: -1 }, 300_000, onStatus);
-  const engines: Array<() => Promise<unknown>> = [...(OWN_SINGER ? [ours] : []), ...(hfToken() ? [official, maker] : [maker, official]), jam, old];
+  const all: Record<string, () => Promise<unknown>> = { own: ours, maker, official };
+  const engines = [...(OWN_SINGER ? ["own"] : []), ...(hfToken() ? ["official", "maker"] : ["maker", "official"])];
   let wait: string | null = null;
   for (const engine of engines) {
     try {
-      const url = fileUrl(await engine());
+      const url = fileUrl(await all[engine]());
       if (!url) throw new Error("The free engine sent no sound.");
       onStatus("Saving the sound...");
       const data = await fetchAudioBytes(url);
@@ -171,9 +171,9 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
       const head = new Uint8Array(data, 0, 4);
       // "RIFF" is the start of a WAV file; MP3 engines already return MP3.
       if (head[0] !== 0x52) {
-        return { mp3: new Blob([data], { type: "audio/mpeg" }), durationSec: await soundLength(data, seconds), note: plan.note, sung: lyrics };
+        return { mp3: new Blob([data], { type: "audio/mpeg" }), durationSec: await soundLength(data, seconds), note: plan.note, sung: lyrics, engine };
       }
-      return { ...(await wavToMp3(data)), note: plan.note, sung: lyrics };
+      return { ...(await wavToMp3(data)), note: plan.note, sung: lyrics, engine };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn("Free singer:", message);

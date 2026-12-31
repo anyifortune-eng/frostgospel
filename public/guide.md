@@ -178,6 +178,7 @@ These work on every song, on your own device, with no credits:
 |---|---|
 | **Choir practice** | Speed from 50 to 125%, key up or down 6 steps, repeat one part. **Save for choir** gives you a file to send to singers. |
 | **Master this song** | Makes the song loud and clear, with 4 styles and a strength slider. **Download WAV** when done. |
+| **Thumb up or down** (song details) | Tell the app if a song is good and why. The next songs learn from it |
 | **Another take** (song details) | Sings the same words again with a new tune, saved beside the first one. Uses free singing time like a new song |
 | **Lyric video** | Makes a tall video with the cover and the words lighting up as they are sung, for WhatsApp status or TikTok. It is made on your device, usually much faster than the length of the song |
 | **Words** (the microphone in the player) | Full-screen words that light up as they are sung. Press a line to jump to it. Press **Fix the timing**, then press once as each line starts, to set the timing yourself |
@@ -278,3 +279,7 @@ You can give FrostGospel a song to help its own music AI learn our gospel sound.
 **Daily singing.** A recording made with **Sing now** counts for the day when it is at least 30 seconds long and has real singing in it. One song counts per day, and a song you take back stops counting. The top of the page shows your days in a row.
 
 **Rewards.** When the owner has switched rewards on, singing the set number of days in a row earns a small airtime gift for people aged 18 or over. A person at FrostGospel listens to your recordings first. Only after approval does the page ask for your phone number, and the airtime is sent after that. Copied songs, recordings played from a speaker, and many accounts for one person are refused.
+
+## What the AI helper remembers and searches
+- It keeps short notes about you between chats (your choir, your language, the sound you like). Say "remember that..." to add one. To read, delete or switch them off: open the helper, open **your chats**, press **What I remember about you**.
+- It can search the web and open Bible verses. Just ask, for example "search for the story behind Amazing Grace". Under the answer you see the pages it read, and **What I did** shows its steps.

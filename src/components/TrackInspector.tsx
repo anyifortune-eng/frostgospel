@@ -1,3 +1,4 @@
+import { SongRating } from "./SongRating";
 import { saveBlob } from "../lib/download";
 import { MasterPanel } from "./MasterPanel";
 import { LyricVideoPanel } from "./LyricVideoPanel";
@@ -43,6 +44,7 @@ interface TrackInspectorProps {
   onRename: (track: Track, title: string) => void;
   onReusePrompt: (track: Track) => void;
   onAnotherTake?: (track: Track) => void;
+  onRate?: (track: Track, rating: 1 | -1 | 0, why: NonNullable<Track["ratingWhy"]>) => void;
   onDelete: (track: Track) => void;
   onDownload?: (track: Track) => void;
   onOpenInStudio?: (track: Track) => void;
@@ -89,6 +91,7 @@ export function TrackInspector({
   onRename,
   onReusePrompt,
   onAnotherTake,
+  onRate,
   onDelete,
   onDownload,
   onOpenInStudio,
@@ -335,6 +338,8 @@ export function TrackInspector({
             </div>
           </div>
         </div>
+
+        {onRate && <SongRating track={track} onRate={onRate} />}
 
         {/* Workspace & Quick actions */}
         <div className="space-y-2 pt-2 border-t border-white/[0.06]">

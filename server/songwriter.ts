@@ -90,8 +90,8 @@ function read(raw: string): Parts {
 }
 
 /** Null when the AI could not write a usable song. */
-export async function writeSong(ai: GoogleGenAI, ask: { idea: string; style?: string; mood?: string }): Promise<WrittenSong | null> {
-  const wish = [`The person's idea: ${ask.idea || "hope that comes back after a hard season"}`, ask.style ? `Sound they want: ${ask.style}` : "", ask.mood ? `Mood: ${ask.mood}` : ""].filter(Boolean).join("\n");
+export async function writeSong(ai: GoogleGenAI, ask: { idea: string; style?: string; mood?: string; taste?: string }): Promise<WrittenSong | null> {
+  const wish = [`The person's idea: ${ask.idea || "hope that comes back after a hard season"}`, ask.style ? `Sound they want: ${ask.style}` : "", ask.mood ? `Mood: ${ask.mood}` : "", ask.taste ? `What we know of their taste, for the sound only (today's idea always wins, and never reuse old words or titles):\n${ask.taste}` : ""].filter(Boolean).join("\n");
   const go = async (input: string) => {
     const answer = await askAi(ai, { job: "songwriter", thinking: "low", timeoutMs: 25_000, system_instruction: RULES, input, response_format: { type: "text", mime_type: "application/json", schema: SCHEMA } });
     return read(answer.output_text || "");

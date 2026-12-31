@@ -143,6 +143,9 @@ export interface Track {
   isPublic?: boolean;
   /** When each sung line starts, in seconds. */
   lineTimes?: number[];
+  rating?: 1 | -1;
+  ratingWhy?: Array<"voice" | "words" | "beat" | "instruments" | "length" | "sound">;
+  engine?: string;
   createdAt: string;
 }
 
