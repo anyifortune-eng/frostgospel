@@ -66,8 +66,8 @@ if os.environ.get("VOICE_REPO"):
 
 
 def time_needed(caption, lyrics, seconds=90, *_):
-    """Free time to ask for. It must stay under a visitor's 120 seconds a day."""
-    return int(min(115, 45 + float(seconds or 90) * 0.35))
+    """Free time to ask for: under a visitor's 120 seconds a day. A 60 second song took 18 (31 Dec 2026, 32 steps)."""
+    return int(min(110, 20 + float(seconds or 90) * 0.4))
 
 
 @gpu(duration=time_needed)
@@ -81,7 +81,7 @@ def make(caption, lyrics, seconds, bpm, key, language, seed):
         keyscale=key,
         timesignature="4",
         vocal_language=language,
-        inference_steps=8 if QUICK else 32,
+        inference_steps=8 if QUICK else 40,
         guidance_scale=1.0 if QUICK else 7.0,
         shift=3.0,
         thinking=plans,

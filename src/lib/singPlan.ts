@@ -5,7 +5,10 @@
 
 export interface SongPlan {
   caption: string;
+  /** What the engine gets: the words with a short band cue in every tag. */
   lyrics: string;
+  /** What is saved and shown: the same words with plain tags. */
+  words: string;
   seconds: number;
   bpm: number;
   key: string;
@@ -127,7 +130,7 @@ const sung = (blocks: Block[]) => blocks.reduce((n, b) => n + b.lines.length, 0)
 /** Two bars for each line, a short rest between parts, and room for the start and end. */
 function needs(blocks: Block[], bpm: number, tight = false): number {
   const line = Math.min(6, Math.max(3.4, 480 / (bpm || 92))) * (tight ? 0.75 : 1);
-  return Math.round((tight ? 6 : 14) + sung(blocks) * line + blocks.length * (tight ? 1 : 2.5));
+  return Math.round((tight ? 6 : 14) + sung(blocks) * line + blocks.length * (tight ? 1 : 1.5));
 }
 
 /** Nigerian words or a Nigerian style: the singer should sound Nigerian too, not American. */
@@ -138,6 +141,57 @@ export function isNigerian(style: string, lyrics: string): boolean {
   return local >= 4 && local / Math.max(1, words.length) > 0.02;
 }
 
+/** Speed, key and time go to the engine as numbers. Written in the style too, they pull it two ways. */
+const plainStyle = (style: string): string =>
+  style
+    .replace(/\b(?:at\s+)?\d{2,3}\s*bpm\b/gi, "")
+    .replace(/\b(?:in\s+)?(?:the\s+)?(?:key\s+of\s+)?[A-G]\s?(?:#|♯|b|♭|sharp|flat)?\s+(?:major|minor)\b/gi, "")
+    .replace(/\b[2-9]\/[48]\b(?:\s*time)?/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/(?:\s*,)+(?=\s*,)|^[\s,.]+|[\s,]+$/g, "")
+    .replace(/\s+,/g, ",")
+    .trim();
+
+/**
+ * THE BAND RULES. Every song follows them, whoever wrote the words. A band does not jump in: it opens softly, sits
+ * under the verse, climbs into the chorus, stays together through the bridge and comes down at the end. Without these cues
+ * the engine fills the song as it likes, and a guitar can start in the middle of a verse (Fortune's test, 31 Dec 2026).
+ * One short cue a tag: ACE-Step's guide says long or stacked cues get sung or ignored.
+ */
+export const BAND_FLOW = "one tight band playing together from start to finish, instruments entering gently and staying behind the voice, smooth build into every chorus";
+export function withBand(blocks: Block[], calm: boolean): Block[] {
+  const firstOf = (kind: RegExp) => blocks.findIndex((b) => is(b, kind));
+  const cue = (b: Block, i: number): string => {
+    if (/ - /.test(b.tag) || b.tag === "spoken word") return "";
+    if (/^intro/i.test(b.tag)) return calm ? "soft and slow" : "gentle groove";
+    if (/^verse/i.test(b.tag)) return i === firstOf(/^verse/i) ? (calm ? "soft" : "light groove") : "steady groove";
+    if (/^(pre|build)/i.test(b.tag)) return "building energy";
+    if (/^chorus/i.test(b.tag)) return calm ? "warm and full" : "full band";
+    // "high energy" or "building" here made the drums and bass stop for some bars (tried on 5 full songs, 31 Dec 2026).
+    if (/^bridge/i.test(b.tag)) return calm ? "rising" : "full band";
+    if (/^(instrumental|interlude|solo|breakdown)/i.test(b.tag)) return "same groove";
+    if (/^outro/i.test(b.tag)) return "gentle ending";
+    return "";
+  };
+  return blocks.map((b, i) => ({ ...b, tag: cue(b, i) ? `${b.tag} - ${cue(b, i)}` : b.tag }));
+}
+
+/** Few words in a long song leave empty time, and the band fills it anyhow. Sing the parts again instead. */
+function fillTime(blocks: Block[], seconds: number, bpm: number): Block[] {
+  const verses = blocks.filter((b) => is(b, /^verse/i) && b.lines.length);
+  const chorus = blocks.find((b) => is(b, /^chorus/i) && b.lines.length);
+  if (!sung(blocks) || !verses.length) return blocks;
+  const end = blocks.findIndex((b) => is(b, /^outro/i));
+  const out = end < 0 ? [...blocks] : blocks.slice(0, end);
+  const tail = end < 0 ? [] : blocks.slice(end);
+  for (let turn = 0; turn < 12; turn++) {
+    const more = chorus && is(out[out.length - 1], /^verse/i) ? chorus : verses[Math.floor(turn / 2) % verses.length];
+    if (needs([...out, more, ...tail], bpm) > seconds * 1.08) break;
+    out.push(more);
+  }
+  return [...out, ...tail];
+}
+
 const VOICES: Record<string, string> = { female: "female lead singer", male: "male lead singer", choir: "full gospel choir singing in harmony" };
 
 export function planSong(r: { style: string; lyrics: string; seconds: number; auto?: boolean; instrumental: boolean }, vocal: string): SongPlan {
@@ -145,10 +199,11 @@ export function planSong(r: { style: string; lyrics: string; seconds: number; au
   const bpm = speedOf(style) || usualSpeed(style);
   const key = keyOf(style) || (/minor|sad|solemn|prayer|mourn/i.test(style) ? "A Minor" : "G Major");
   const asked = Math.max(15, Math.min(240, Math.round(r.seconds || 90)));
-  if (r.instrumental) return { caption: `instrumental, no vocals, ${style}`.slice(0, 510), lyrics: "[Instrumental]", seconds: r.auto ? 120 : asked, bpm, key, language: "unknown", note: "" };
+  if (r.instrumental) return { caption: `instrumental, no vocals, ${plainStyle(style).slice(0, 330)}, ${BAND_FLOW.replace(" and staying behind the voice", "")}`.slice(0, 510), lyrics: "[Instrumental]", words: "[Instrumental]", seconds: r.auto ? 120 : asked, bpm, key, language: "unknown", note: "" };
 
   const read = readBlocks(r.lyrics.trim().slice(0, 6000));
-  const all = r.auto ? arrange(read) : read.filter((b) => b.lines.length || !/^chorus/i.test(b.tag));
+  const written = read.filter((b) => b.lines.length || !/^chorus/i.test(b.tag));
+  const all = r.auto ? arrange(read) : fillTime(written, asked, bpm);
   const limit = r.auto ? 240 : asked;
   let kept = all;
   let note = "";
@@ -171,18 +226,30 @@ export function planSong(r: { style: string; lyrics: string; seconds: number; au
     }
     note = `${limit} seconds is short for all these words, so ${sung(kept)} of ${sung(all)} lines are sung. Choose a longer time to sing them all.`;
   }
-  const lyrics = kept.map((b) => [`[${b.tag}]`, ...b.lines].join("\n")).join("\n\n").slice(0, 4000);
+  const sheet = (blocks: Block[]) => blocks.map((b) => [`[${b.tag}]`, ...b.lines].join("\n")).join("\n\n").slice(0, 4000);
+  const lyrics = sheet(kept);
+  const calm = bpm <= 80 || /worship|prayer|ballad|slow|solemn|soaking|lullaby/i.test(style);
+  const opening: Block[] = sung(kept) && !is(kept[0], /^(intro|instrumental)/i) && (r.auto || asked >= 40) ? [{ tag: "Intro", lines: [] }] : [];
   const spoken = kept.some((b) => b.tag === "spoken word");
   const local = isNigerian(style, lyrics);
   const singer = VOICES[vocal] || (local && !/\b(female|male|choir|singer|lead|vocal)/i.test(style) ? "lead singer" : "");
-  const caption = [local ? (singer ? `Nigerian ${singer.replace("full ", "")}, warm Nigerian accent` : "Nigerian singers, warm Nigerian accent") : singer, style, spoken ? "" : /vintage|old.?time|lo-?fi|1\d\d\ds|acoustic only/i.test(style) ? "clear lead vocal up front, sung on the beat and in tune" : "clear lead vocal up front, sung on the beat and in tune, live instruments, polished modern studio production"].filter(Boolean);
+  const sound = plainStyle(style);
+  const old = /vintage|old.?time|lo-?fi|1\d\d\ds|acoustic only|a ?cappella/i.test(style);
+  const caption = [
+    local ? (singer ? `Nigerian ${singer.replace("full ", "")}, warm Nigerian accent` : "Nigerian singers, warm Nigerian accent") : singer,
+    sound,
+    spoken ? "" : "clear lead vocal up front, sung on the beat and in tune",
+    /a ?cappella/i.test(style) ? "" : BAND_FLOW,
+    old || spoken ? "" : "polished modern studio sound",
+  ].filter(Boolean);
   // The style is the part that may be cut, never the singing instruction at the end.
-  const room = 500 - caption.join(", ").length + style.length;
+  const room = 500 - caption.join(", ").length + sound.length;
   const words = lyrics.toLowerCase().match(/\p{L}+/gu) || [];
   const english = words.filter((w) => /^(the|and|you|i|my|of|to|in|is|me|your|for|we|he|all|lord|jesus|na|dey|don|wey|go|am)$/.test(w)).length;
   return {
-    caption: caption.map((c) => (c === style ? style.slice(0, Math.max(0, room)) : c)).filter(Boolean).join(", ").slice(0, 510),
-    lyrics,
+    caption: caption.map((c) => (c === sound ? sound.slice(0, Math.max(0, room)) : c)).filter(Boolean).join(", ").slice(0, 510),
+    lyrics: sheet(withBand([...opening, ...kept], calm)),
+    words: lyrics,
     seconds: r.auto ? Math.max(45, Math.min(240, needs(kept, bpm))) : asked,
     bpm,
     key,

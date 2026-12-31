@@ -701,7 +701,32 @@ export default function App() {
       });
   };
 
-  const runFreeSinger = async (c: ComposerState) => {
+  /** Sings an MP3 again with the person's own voice. Gives back what to say when it did not work: the first singer's song is kept then. */
+  const putVoiceIn = async (
+    song: Blob,
+    voice: File,
+    step: (id: string, label: string, detail: string, status: GenerationStep["status"]) => void
+  ): Promise<Blob | string> => {
+    const label = "Putting your voice in the song";
+    step("voice", label, "The same tune, sung with your voice", "active");
+    try {
+      const { singWithMyVoice } = await import("./lib/myVoice");
+      const mine = await singWithMyVoice(song, voice, (text) => step("voice", label, text || "The same tune, sung with your voice", "active"));
+      step("voice", label, "Ready", "done");
+      return mine;
+    } catch (err) {
+      const { limitWait } = await import("./lib/freeSinger");
+      const why = err instanceof Error ? err.message : "";
+      console.warn("My voice:", why);
+      const wait = limitWait(why);
+      const next = "Open the song and press Sing this with my voice to try again.";
+      const say = wait === null ? `Your voice could not be put in this time. ${next}` : `Your voice could not be put in: today's free time is finished${wait ? `, more in about ${wait}` : ""}. ${next}`;
+      step("voice", label, say, "error");
+      return say;
+    }
+  };
+
+  const runFreeSinger = async (c: ComposerState, voice?: File) => {
     const simple = c.mode !== "custom";
     const step = (id: string, label: string, detail: string, status: GenerationStep["status"]) =>
       setGenerationSteps((prev) =>
@@ -749,9 +774,13 @@ export default function App() {
         throw err;
       }
       step("singing", "Singing and playing", song.note || "Ready", "done");
+      const sungAgain = voice && !c.instrumental ? await putVoiceIn(song.mp3, voice, step) : null;
+      const mine = sungAgain instanceof Blob ? sungAgain : null;
+      const sorry = typeof sungAgain === "string" ? sungAgain : "";
+      if (sorry) showToast(sorry, "err");
       step("saving", "Finishing", "Saving to your Library", "active");
       const form = new FormData();
-      form.append("audio", song.mp3, "song.mp3");
+      form.append("audio", mine || song.mp3, "song.mp3");
       for (const [k, v] of Object.entries({
         title,
         durationSec: String(song.durationSec),
@@ -763,7 +792,7 @@ export default function App() {
         instrumental: String(c.instrumental),
         vocalGender: c.vocalGender,
         workspaceId: c.workspaceId,
-        engine: song.engine,
+        engine: mine ? `${song.engine}+my-voice` : song.engine,
       }))
         form.append(k, v);
       const res = await fetch("/api/tracks/save-generated", { method: "POST", body: form });
@@ -775,7 +804,7 @@ export default function App() {
       setSelectedTrackId(created.id);
       setIsPlaying(true);
       // The cover comes after the song: both use the same free time, and the song matters more.
-      if (c.generateCover) void handleRegenerateCover(created, true);
+      if (c.generateCover) void handleRegenerateCover(created, true).then(() => sorry && showToast(sorry, "err"));
     } catch (err) {
       setGenerationSteps((prev) => prev.map((s) => (s.status === "active" ? { ...s, status: "error" } : s)));
       setError(isMissingPart(err) ? "FrostGospel was just updated. Refresh this page, then press Create again." : err instanceof Error ? err.message : "The song could not be made.");
@@ -1031,12 +1060,25 @@ export default function App() {
   // Generate song inspired by user's dropped voice ("for the AI ear") or layered recording
   const handleGenerateWithVoice = async (
     file: File,
-    voiceUsage: "ai-ear" | "blend-recording" = "ai-ear"
+    voiceUsage: "my-voice" | "ai-ear" | "blend-recording" = "ai-ear"
   ) => {
     setError(null);
     setErrorCode(null);
+    const mine = voiceUsage === "my-voice" ? file : undefined;
+    let sayer = composer.vocalGender;
+    if (mine) {
+      const { checkVoiceFile } = await import("./lib/myVoice");
+      const heard = await checkVoiceFile(mine).catch(() => null);
+      if (heard?.problem) return setError(heard.problem);
+      if (heard) sayer = heard.singer;
+      // With words or an idea there is nothing to guess: sing them at once with this voice.
+      if (composer.mode === "custom" ? composer.lyrics.trim() || composer.stylePrompt.trim() : composer.description.trim()) {
+        await runFreeSinger({ ...composer, vocalGender: sayer, instrumental: false, model: "ace-step" }, mine);
+        return;
+      }
+    }
     setGenerationLabel(
-      voiceUsage === "ai-ear"
+      voiceUsage !== "blend-recording"
         ? "AI listening to your voice & studying style..."
         : "Layering your voice with studio band..."
     );
@@ -1044,7 +1086,7 @@ export default function App() {
     try {
       const form = new FormData();
       form.append("audio", file);
-      form.append("voiceUsage", voiceUsage);
+      form.append("voiceUsage", mine ? "ai-ear" : voiceUsage);
       form.append("title", composer.title);
       form.append("description", composer.description);
       form.append("stylePrompt", composer.stylePrompt);
@@ -1056,7 +1098,7 @@ export default function App() {
       form.append("styleInfluence", String(composer.styleInfluence));
       form.append("structure", String(composer.structure));
       form.append("durationTarget", composer.durationTarget);
-      form.append("model", composer.model);
+      form.append("model", mine ? "ace-step" : composer.model);
       form.append("workspaceId", composer.workspaceId);
       form.append("generateCover", String(composer.generateCover));
 
@@ -1072,9 +1114,9 @@ export default function App() {
       }
       if (data.plan) {
         // The AI has heard the voice and written the song. The free singer now sings it.
-        const next: ComposerState = { ...composer, ...data.plan, mode: "custom", instrumental: false, model: "ace-step" };
+        const next: ComposerState = { ...composer, ...data.plan, mode: "custom", instrumental: false, model: "ace-step", ...(mine ? { vocalGender: sayer } : {}) };
         setComposer(next);
-        await runFreeSinger(next);
+        await runFreeSinger(next, mine);
         return;
       }
       const created = data as Track;
@@ -1490,6 +1532,61 @@ export default function App() {
     };
     setNav("create");
     void runFreeSinger(c);
+  };
+
+  /** A finished song sung again with the voice saved on this device. It is a new song, so the first one stays. */
+  const handleMyVoice = async (track: Track) => {
+    if (isGenerating) return showToast("One song is being made. Please wait for it first.", "err");
+    const { loadMyVoice } = await import("./lib/myVoice");
+    const voice = await loadMyVoice().catch(() => null);
+    if (!voice) {
+      setNav("create");
+      return showToast("Record your voice first: on Create, go to My voice and press Record.", "err");
+    }
+    const step = (id: string, label: string, detail: string, status: GenerationStep["status"]) =>
+      setGenerationSteps((prev) => (prev.some((s) => s.id === id) ? prev.map((s) => (s.id === id ? { ...s, label, detail, status } : s)) : [...prev, { id, label, detail, status }]));
+    setNav("create");
+    setSelectedTrackId(null);
+    setError(null);
+    setErrorCode(null);
+    setGenerationSteps([]);
+    setGenerationLabel("Singing it with your voice...");
+    setIsGenerating(true);
+    try {
+      const sound = await fetch(track.audioUrl);
+      if (!sound.ok) throw new Error("The song could not be opened.");
+      const mine = await putVoiceIn(await sound.blob(), voice, step);
+      if (typeof mine === "string") throw new Error(mine);
+      step("saving", "Finishing", "Saving to your Library", "active");
+      const form = new FormData();
+      form.append("audio", mine, "song.mp3");
+      for (const [k, v] of Object.entries({
+        title: `${track.title.slice(0, 66)} (My voice)`,
+        durationSec: String(track.durationSec),
+        stylePrompt: track.stylePrompt,
+        prompt: track.prompt || track.stylePrompt,
+        lyrics: track.lyrics || "",
+        excludeStyles: track.excludeStyles || "",
+        instrumental: "false",
+        vocalGender: track.vocalGender,
+        workspaceId: track.workspaceId,
+        engine: "my-voice",
+      }))
+        form.append(k, v);
+      const res = await fetch("/api/tracks/save-generated", { method: "POST", body: form });
+      const created = await readJsonResponse<Track & { error?: string }>(res);
+      if (!res.ok) throw new Error(created.error || "The song could not be saved.");
+      step("saving", "Finishing", "Ready to play", "done");
+      setTracks((prev) => [created, ...prev]);
+      setActiveTrackId(created.id);
+      setSelectedTrackId(created.id);
+      setIsPlaying(true);
+    } catch (err) {
+      setGenerationSteps((prev) => prev.map((s) => (s.status === "active" ? { ...s, status: "error" } : s)));
+      setError(err instanceof Error ? err.message : "The song could not be made.");
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const productionNavItems: { id: NavTab; label: string; hint: string; icon: typeof Music2 }[] = [
@@ -2655,6 +2752,7 @@ export default function App() {
                     onRename={(t, title) => patchTrack(t.id, { title })}
                     onReusePrompt={handleReusePrompt}
                     onAnotherTake={handleAnotherTake}
+                    onMyVoice={(t) => void handleMyVoice(t)}
                     onOpenInStudio={handleOpenInStudio}
                     libraryTracks={tracks}
                     onUseAsReference={handleUseAsReference}

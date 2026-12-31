@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { blobToWavFile } from "../lib/audioEncode";
+import { openMic } from "../lib/studioRecorder";
 import {
   formatMinutesSeconds,
   FREE_MAX_DURATION_SEC,
@@ -112,7 +113,7 @@ interface CreatePanelProps {
   onGenerateFromReference: (file: File) => Promise<void>;
   onGenerateWithVoice: (
     file: File,
-    voiceUsage?: "ai-ear" | "blend-recording"
+    voiceUsage?: "my-voice" | "ai-ear" | "blend-recording"
   ) => Promise<void>;
   onResetComposer?: () => void;
   /** A clip from Sample & Mashup to put in the Reference file slot. */
@@ -156,7 +157,9 @@ export function CreatePanel({
   const [styleResearch, setStyleResearch] = useState<CulturalResearchPreview | null>(null);
   const [userVoiceFile, setUserVoiceFile] = useState<File | null>(null);
   const [userVoicePreviewUrl, setUserVoicePreviewUrl] = useState<string | null>(null);
-  const [voiceUsage, setVoiceUsage] = useState<"ai-ear" | "blend-recording">("ai-ear");
+  const [voiceUsage, setVoiceUsage] = useState<"my-voice" | "ai-ear" | "blend-recording" | "off">("my-voice");
+  const [voiceIsMine, setVoiceIsMine] = useState(false);
+  const [voiceNote, setVoiceNote] = useState("");
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [recordSec, setRecordSec] = useState(0);
   const voiceInputRef = useRef<HTMLInputElement | null>(null);
@@ -344,9 +347,13 @@ export function CreatePanel({
       );
       return;
     }
-    if (!composer.instrumental && userVoiceFile) {
+    if (!composer.instrumental && userVoiceFile && voiceUsage !== "off") {
       if (!signedIn) {
-        setHelperError("Please sign in to use Voice Reference (AI Ear).");
+        setHelperError("Please sign in to use your voice.");
+        return;
+      }
+      if (voiceUsage === "my-voice" && !voiceIsMine) {
+        setHelperError("Tick the box under your recording first: it must be your own voice, or the owner said yes.");
         return;
       }
       await onGenerateWithVoice(userVoiceFile, voiceUsage);
@@ -387,9 +394,43 @@ export function CreatePanel({
     setUserVoiceFile(wavFile);
     setUserVoicePreviewUrl(URL.createObjectURL(wavFile));
     setComposer((prev) => ({ ...prev, instrumental: false }));
+    setVoiceIsMine(false);
+    setVoiceUsage("my-voice");
+    setVoiceNote("Checking your recording...");
+    void import("../lib/myVoice")
+      .then((m) => m.checkVoiceFile(wavFile))
+      .then((v) => setVoiceNote(v.problem || `Good: ${Math.round(v.seconds)} seconds, ${v.singer === "male" ? "a low" : "a high"} voice. The song will be made to fit it.`))
+      .catch(() => setVoiceNote(""));
+  };
+
+  // The voice is remembered on this device, so it is ready for the next song.
+  useEffect(() => {
+    let gone = false;
+    void import("../lib/myVoice")
+      .then((m) => m.loadMyVoice())
+      .then((saved) => {
+        if (gone || !saved) return;
+        setUserVoiceFile((now) => now ?? saved);
+        setUserVoicePreviewUrl((now) => now ?? URL.createObjectURL(saved));
+        setVoiceIsMine(true);
+        setVoiceUsage("off");
+        setVoiceNote("Your saved voice is ready. Press Sing as me to use it. X deletes it from this device.");
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, []);
+
+  const agreeVoice = (yes: boolean) => {
+    setVoiceIsMine(yes);
+    if (userVoiceFile) void import("../lib/myVoice").then((m) => (yes ? m.keepMyVoice(userVoiceFile) : m.forgetMyVoice())).catch(() => {});
   };
 
   const clearUserVoice = () => {
+    setVoiceIsMine(false);
+    setVoiceNote("");
+    void import("../lib/myVoice").then((m) => m.forgetMyVoice()).catch(() => {});
     if (userVoicePreviewUrl) URL.revokeObjectURL(userVoicePreviewUrl);
     setUserVoiceFile(null);
     setUserVoicePreviewUrl(null);
@@ -431,7 +472,7 @@ export function CreatePanel({
     if (!file) return;
     setHelperError(null);
     try {
-      const { file: wavFile } = await blobToWavFile(file, file.name, 24000);
+      const { file: wavFile } = await blobToWavFile(file, file.name, 44100);
       setCleanVoiceFile(wavFile);
     } catch (err) {
       setHelperError(err instanceof Error ? err.message : "Could not decode that audio file. Use MP3, WAV, M4A, or WebM.");
@@ -451,7 +492,8 @@ export function CreatePanel({
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Without the phone-call processing, which thins a singing voice.
+      const stream = await openMic({ micId: "", micCleanup: false });
       streamRef.current = stream;
       const rec = new MediaRecorder(stream);
       recorderRef.current = rec;
@@ -464,7 +506,7 @@ export function CreatePanel({
         const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
         if (blob.size < 256) return;
         try {
-          const { file } = await blobToWavFile(blob, "my-vocal-take.wav", 24000);
+          const { file } = await blobToWavFile(blob, "my-vocal-take.wav", 44100);
           setCleanVoiceFile(file);
         } catch (err) {
           setHelperError(err instanceof Error ? err.message : "Could not process recorded audio.");
@@ -475,7 +517,7 @@ export function CreatePanel({
       setIsRecordingVoice(true);
       recordTimerRef.current = window.setInterval(() => {
         setRecordSec((s) => {
-          if (s + 1 >= 90) {
+          if (s + 1 >= 60) {
             if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
             setIsRecordingVoice(false);
           }
@@ -487,20 +529,24 @@ export function CreatePanel({
     }
   };
 
-  const usingVoiceInput = !composer.instrumental && Boolean(userVoiceFile);
+  const usingVoiceInput = !composer.instrumental && Boolean(userVoiceFile) && voiceUsage !== "off";
   const activeModeLabel =
     composer.mode === "simple"
       ? usingVoiceInput
-        ? voiceUsage === "ai-ear"
-          ? "Generate Song from My Voice"
+        ? voiceUsage !== "blend-recording"
+          ? voiceUsage === "my-voice"
+            ? "Sing It with My Voice"
+            : "Generate Song from My Voice"
           : "Blend Voice & Studio Band"
         : composer.instrumental
         ? "Create Instrumental"
         : "Create Song"
       : composer.mode === "custom"
       ? usingVoiceInput
-        ? voiceUsage === "ai-ear"
-          ? "Generate Song from My Voice"
+        ? voiceUsage !== "blend-recording"
+          ? voiceUsage === "my-voice"
+            ? "Sing It with My Voice"
+            : "Generate Song from My Voice"
           : "Blend Voice & Studio Band"
         : composer.instrumental
         ? "Create Instrumental"
@@ -1307,16 +1353,16 @@ export function CreatePanel({
             <div className="p-3 rounded-lg bg-[#090C11] border border-white/[0.08] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-medium text-slate-200">Voice Reference (AI Ear)</p>
+                  <p className="text-xs font-medium text-slate-200">My voice</p>
                   <p className="text-[11px] text-slate-500">
-                    Sing or hum. The AI listens, writes the song, and the free singer sings it
+                    Record or upload about 20 seconds of you singing alone, with no music. Your song is then sung with your voice.
                   </p>
                 </div>
                 {userVoiceFile && (
                   <button
                     type="button"
                     onClick={clearUserVoice}
-                    aria-label="Remove voice reference"
+                    aria-label="Remove my voice"
                     className="p-1 text-slate-400 hover:text-white"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1367,11 +1413,20 @@ export function CreatePanel({
               {userVoiceFile && userVoicePreviewUrl && (
                 <div className="space-y-2 pt-1">
                   <audio controls src={userVoicePreviewUrl} className="w-full h-8" />
+                  {voiceNote && <p className="text-[11px] text-slate-400 leading-snug" aria-live="polite">{voiceNote}</p>}
+                  {voiceUsage === "my-voice" && (
+                    <label className="flex items-start gap-2 text-[11px] text-slate-300 leading-snug">
+                      <input type="checkbox" checked={voiceIsMine} onChange={(e) => agreeVoice(e.target.checked)} className="mt-0.5 accent-[#7DD3FC]" />
+                      This is my own voice, or its owner said yes. Keep it on this device for my next songs.
+                    </label>
+                  )}
                   <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#111620] border border-white/[0.06]">
                     {(
                       [
-                        { id: "ai-ear", label: "AI Ear Sings" },
-                        { id: "blend-recording", label: "Use Raw Clip" },
+                        { id: "my-voice", label: "Sing as me" },
+                        { id: "ai-ear", label: "Take my idea" },
+                        { id: "blend-recording", label: "Use raw clip" },
+                        { id: "off", label: "Not this time" },
                       ] as const
                     ).map((opt) => (
                       <button

@@ -29,17 +29,16 @@ export function limitWait(message: string): string | null {
 type Status = (text: string) => void;
 
 /**
- * FrostGospel's own singing page on Hugging Face (code in singer-space/), for example "name/frostgospel-singer".
- * Empty means it is not made yet. It plans the tune, keeps our style as written, and asks for under 120 seconds of
+ * FrostGospel's own singing page on Hugging Face (code in singer-space/, live since 31 Dec 2026). It plans the tune, keeps our style as written, and asks for under 120 seconds of
  * free time, so visitors without an account get the good singing too.
  */
-export const OWN_SINGER = "";
+export const OWN_SINGER = "Fortune-Anyi/frostgospel-singer";
 
 /** Loads the other parts of the singer before they are needed. */
 export const getReady = () => Promise.all([import("@gradio/client"), import("@breezystack/lamejs")]);
 
 /** Runs one job on a public page and gives back its first answer. */
-async function ask(page: string, endpoint: string, input: Record<string, unknown>, limitMs: number, onStatus: Status): Promise<unknown> {
+export async function ask(page: string, endpoint: string, input: Record<string, unknown>, limitMs: number, onStatus: Status): Promise<unknown> {
   const { Client } = await import("@gradio/client");
   let app: GradioClient | null = null;
   let timer = 0;
@@ -67,7 +66,7 @@ async function ask(page: string, endpoint: string, input: Record<string, unknown
   }
 }
 
-const fileUrl = (v: unknown): string => {
+export const fileUrl = (v: unknown): string => {
   const f = Array.isArray(v) ? v[0] : v;
   if (typeof f === "string") return f;
   const o = (f ?? {}) as { url?: string; image?: { url?: string } };
@@ -83,7 +82,7 @@ export interface FreeSongRequest {
   instrumental: boolean;
 }
 
-async function fetchAudioBytes(url: string): Promise<ArrayBuffer> {
+export async function fetchAudioBytes(url: string): Promise<ArrayBuffer> {
   if (url.startsWith("data:")) {
     const comma = url.indexOf(",");
     if (comma === -1) throw new Error("The sound data was incomplete.");
@@ -103,7 +102,7 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
   const { caption, lyrics, seconds } = plan;
   // Checked 28 Dec 2026. This page runs ACE-Step 1.5 as its makers do (it plans the tune, takes speed and key, timing
   // setting 3) and asks for only 15 + length/5 seconds of free time, so a visitor with no account (120 a day) gets
-  // full songs. Our own page (singer-space/) will take its place.
+  // full songs. It is the helper for when our own page is busy.
   const maker = () =>
     ask(
       "yuknassty/ace-step-1.5-song-maker",
@@ -171,9 +170,9 @@ export async function makeFreeSong(r: FreeSongRequest, vocal: string, onStatus: 
       const head = new Uint8Array(data, 0, 4);
       // "RIFF" is the start of a WAV file; MP3 engines already return MP3.
       if (head[0] !== 0x52) {
-        return { mp3: new Blob([data], { type: "audio/mpeg" }), durationSec: await soundLength(data, seconds), note: plan.note, sung: lyrics, engine };
+        return { mp3: new Blob([data], { type: "audio/mpeg" }), durationSec: await soundLength(data, seconds), note: plan.note, sung: plan.words, engine };
       }
-      return { ...(await wavToMp3(data)), note: plan.note, sung: lyrics, engine };
+      return { ...(await wavToMp3(data)), note: plan.note, sung: plan.words, engine };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn("Free singer:", message);

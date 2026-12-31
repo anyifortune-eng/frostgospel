@@ -44,6 +44,7 @@ interface TrackInspectorProps {
   onRename: (track: Track, title: string) => void;
   onReusePrompt: (track: Track) => void;
   onAnotherTake?: (track: Track) => void;
+  onMyVoice?: (track: Track) => void;
   onRate?: (track: Track, rating: 1 | -1 | 0, why: NonNullable<Track["ratingWhy"]>) => void;
   onDelete: (track: Track) => void;
   onDownload?: (track: Track) => void;
@@ -91,6 +92,7 @@ export function TrackInspector({
   onRename,
   onReusePrompt,
   onAnotherTake,
+  onMyVoice,
   onRate,
   onDelete,
   onDownload,
@@ -374,6 +376,17 @@ export function TrackInspector({
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Another take (same words, new tune)
+            </button>
+          )}
+          {onMyVoice && !track.instrumental && (track.durationSec ?? 0) <= 245 && (
+            <button
+              type="button"
+              onClick={() => onMyVoice(track)}
+              title="The same song and band, sung with the voice you recorded. It is saved as a new song."
+              className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-md border border-white/[0.12] text-xs font-medium text-slate-200 hover:bg-white/[0.06] transition-colors"
+            >
+              <Mic2 className="w-3.5 h-3.5" />
+              Sing this with my voice
             </button>
           )}
           {onOpenInStudio && (

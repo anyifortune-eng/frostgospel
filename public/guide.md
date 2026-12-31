@@ -1,6 +1,6 @@
 # FrostGospel guide
 
-How to use every part of FrostGospel, for people and for AI assistants. Site: https://frostgospel.com. Last checked against the app: 22 December 2026.
+How to use every part of FrostGospel, for people and for AI assistants. Site: https://frostgospel.com. Last checked against the app: 31 December 2026.
 
 ## What it is
 
@@ -38,7 +38,7 @@ If it stops after some hours, press the button again. **Disconnect** removes it 
 
 | Engine on the Create page | What it makes | Limits |
 |---|---|---|
-| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Made by ACE-Step, an open music engine, on Hugging Face. | Up to 4:00. About two full songs a day without a Hugging Face account, shared by people on the same network. Connect a free account for more. |
+| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Sung by FrostGospel's own engine (built on ACE-Step, on Hugging Face). Every song follows the same band rules: the band plays together from the start, stays behind the voice and builds into each chorus. | Up to 4:00. About two full songs a day without a Hugging Face account, or one with your own voice, shared by people on the same network. Connect a free account for more. |
 | **Instant** (no singing) | Music only, made quickly on our server, saved as WAV. Good for practice or for singing on yourself. | Up to 4:00. Uses 1 credit. |
 | **Lyria 4** (best + vocals) | A full song with real-sounding singing, made by Google. Needs sign-in. | Up to 4:00. Works only when the site owner has paid Google billing switched on. |
 | **Quick idea** (30-second clip) | A short clip by Google. Needs sign-in. | 30 seconds, MP3. Same billing rule. |
@@ -144,7 +144,18 @@ Who will do more? Jesus will do more
 - **Insert tag** adds a tag for you.
 - **Surprise** fills the box with an idea.
 - **Save current as persona** keeps your style, voice type and exclusions so the next song sounds related. Up to 20, sign-in needed.
-- **Voice Reference (AI Ear)**: record or upload your voice. **AI Ear Sings** makes a song from your melody. **Use Raw Clip** keeps your own recording in the song.
+- **My voice**: your song, sung with your own voice. See below.
+
+### Sing a song with your own voice
+
+1. On **Create**, find **My voice**. Press **Record Voice** and sing any song alone for about 20 seconds in a quiet place, with no music playing. Or press **Upload Voice**.
+2. Read the line under the recording. It says if the recording is good.
+3. Tick **This is my own voice, or its owner said yes**. The recording is then kept on this device for your next songs. **X** deletes it.
+4. Write your words or your idea, then press **Sing It with My Voice**. Leave both empty and the AI writes a song from what you sang.
+
+First the free singer makes the song, then your voice takes the singer's place on the same tune and band. It adds about half a minute. If the voice step fails, the normal song is still saved: open it and press **Sing this with my voice** to try again. That button works on any finished song with singing, up to 4 minutes.
+
+The other choices: **Take my idea** makes a song from your tune with an AI singer, **Use raw clip** puts your recording itself in the song, **Not this time** makes the song without your voice. Only use your own voice, or a voice whose owner said yes.
 
 ## Work on a song you made
 
