@@ -15,6 +15,18 @@ export function registerServiceWorker(): void {
   });
 }
 
+/**
+ * Puts the app's own files on this phone, so it opens without internet. The offline helper (public/sw.js) keeps the files it
+ * sees, but on a first visit the page is loaded before the helper is awake, and it saw nothing.
+ */
+export async function keepAppFiles(): Promise<void> {
+  if (!("caches" in window) || !navigator.serviceWorker?.controller) return;
+  const name = (await caches.keys()).filter((k) => k.startsWith("assets-")).pop() || "assets-fg-v3";
+  const cache = await caches.open(name);
+  const files = new Set(performance.getEntriesByType("resource").map((r) => r.name).filter((u) => u.startsWith(`${location.origin}/assets/`)));
+  for (const url of files) if (!(await cache.match(url, { ignoreVary: true }))) await cache.add(url).catch(() => {});
+}
+
 function isStandalone(): boolean {
   return (
     window.matchMedia?.("(display-mode: standalone)").matches ||

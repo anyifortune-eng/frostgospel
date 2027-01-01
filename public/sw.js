@@ -2,7 +2,7 @@
  * Makes the app installable and lets the page shell open without a network.
  * It never touches /api (accounts, credits, songs, payments) or audio, so
  * signed-in data and playback are always live. Bump VERSION to refresh. */
-const VERSION = "fg-v2";
+const VERSION = "fg-v3";
 const SHELL = `shell-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 
@@ -45,6 +45,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
+        // /service and /connect are the same app page, so they open without internet too.
         .catch(() => caches.match("/").then((r) => r || Response.error()))
     );
     return;
@@ -53,7 +54,7 @@ self.addEventListener("fetch", (event) => {
   // Built files have a hash in their name, so a cached copy is always correct.
   if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/src/assets/")) {
     event.respondWith(
-      caches.match(req).then(
+      caches.match(req, { ignoreVary: true }).then(
         (hit) =>
           hit ||
           fetch(req).then((res) => {

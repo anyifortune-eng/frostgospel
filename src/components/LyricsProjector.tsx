@@ -1,12 +1,12 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { lyricSlides } from "../lib/lyricSlides";
+import { lyricSlides, type LyricSlide } from "../lib/lyricSlides";
 
 /** Lyrics on the big screen for a church: full screen, a few lines at a time, keys, taps or a clicker. */
-export function LyricsProjector({ title, lyrics, onClose }: { title: string; lyrics: string; onClose: () => void }) {
-  const slides = useMemo(() => [{ section: "", lines: [title] }, ...lyricSlides(lyrics)], [title, lyrics]);
-  const [i, setI] = useState(0);
+export function LyricsProjector({ title, lyrics = "", slides: given, start = 0, onClose }: { title: string; lyrics?: string; slides?: Array<LyricSlide & { title: string }>; start?: number; onClose: () => void }) {
+  const slides = useMemo<Array<LyricSlide & { title?: string }>>(() => given || [{ section: "", lines: [title] }, ...lyricSlides(lyrics)], [given, title, lyrics]);
+  const [i, setI] = useState(start);
   const [blank, setBlank] = useState(false);
   const box = useRef<HTMLDivElement | null>(null);
   const last = slides.length - 1;
@@ -62,6 +62,7 @@ export function LyricsProjector({ title, lyrics, onClose }: { title: string; lyr
       </button>
       <div className="flex shrink-0 items-center justify-between gap-3 p-3 opacity-60 transition-opacity focus-within:opacity-100 hover:opacity-100">
         <span className="min-w-0 truncate text-sm text-slate-300">
+          {slide.title ? `${slide.title}, ` : ""}
           {slide.section ? `${slide.section}, ` : ""}
           {i + 1} of {slides.length}
         </span>

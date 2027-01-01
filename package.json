@@ -23,7 +23,7 @@
     "test:launch": "tsx server/launch.test.ts",
     "test:lyricvideo": "tsx src/lib/lyricVideo.test.ts && tsx src/lib/lineTimes.test.ts",
     "test:sounds": "tsx src/lib/soundLibrary.test.ts",
-    "test:voice": "tsx src/lib/voiceCleaner.test.ts && tsx src/lib/myVoice.test.ts && tsx src/lib/liteAudio.test.ts",
+    "test:voice": "tsx src/lib/voiceCleaner.test.ts && tsx src/lib/myVoice.test.ts && tsx src/lib/liteAudio.test.ts && tsx src/lib/churchService.test.ts && tsx server/songPage.test.ts",
     "test:keys": "tsx src/lib/keyboardSynth.test.ts",
     "test:sample": "tsx src/lib/sampleSlice.test.ts",
     "test:midi": "tsx src/lib/midiFile.test.ts",

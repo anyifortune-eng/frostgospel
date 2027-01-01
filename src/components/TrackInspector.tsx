@@ -10,6 +10,7 @@ import { PracticePanel } from "./PracticePanel";
 import { describeChanges, type ChangeChoices } from "../lib/changeItUp";
 import {
   AudioLines,
+  Check,
   Copy,
   Download,
   Heart,
@@ -46,6 +47,10 @@ interface TrackInspectorProps {
   onReusePrompt: (track: Track) => void;
   onAnotherTake?: (track: Track) => void;
   onMyVoice?: (track: Track) => void;
+  /** Keeps the song on this phone, or removes it from there. */
+  kept?: boolean;
+  onKeep?: (track: Track) => Promise<void>;
+  onAddToService?: (track: Track) => void;
   onRate?: (track: Track, rating: 1 | -1 | 0, why: NonNullable<Track["ratingWhy"]>) => void;
   onDelete: (track: Track) => void;
   onDownload?: (track: Track) => void;
@@ -94,6 +99,9 @@ export function TrackInspector({
   onReusePrompt,
   onAnotherTake,
   onMyVoice,
+  kept = false,
+  onKeep,
+  onAddToService,
   onRate,
   onDelete,
   onDownload,
@@ -116,6 +124,11 @@ export function TrackInspector({
   const [changes, setChanges] = useState<ChangeChoices>({});
   const [about, setAbout] = useState("");
   const [projecting, setProjecting] = useState(false);
+  const [keeping, setKeeping] = useState(false);
+  const keep = async () => {
+    setKeeping(true);
+    await onKeep?.(track).finally(() => setKeeping(false));
+  };
   const [editFormat, setEditFormat] = useState<OutputFormat>(track.format);
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(track.title);
@@ -379,6 +392,20 @@ export function TrackInspector({
               Another take (same words, new tune)
             </button>
           )}
+          <div className="grid grid-cols-2 gap-2">
+            {onKeep && (
+              <button type="button" disabled={keeping} onClick={() => void keep()} className="inline-flex items-center justify-center gap-1.5 rounded-md border border-white/[0.12] px-2 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06] disabled:opacity-60">
+                {kept ? <Check className="h-3.5 w-3.5 text-[#7BE3A4]" /> : <Download className="h-3.5 w-3.5" />}
+                {keeping ? "Please wait..." : kept ? "On this phone. Remove" : "Play without internet"}
+              </button>
+            )}
+            {onAddToService && track.lyrics && !track.instrumental && (
+              <button type="button" onClick={() => onAddToService(track)} className="inline-flex items-center justify-center gap-1.5 rounded-md border border-white/[0.12] px-2 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06]">
+                <Projector className="h-3.5 w-3.5" />
+                Add to church service
+              </button>
+            )}
+          </div>
           <WhatsAppShare key={track.id} track={track} onToast={onToast} />
           {onMyVoice && !track.instrumental && (track.durationSec ?? 0) <= 245 && (
             <button

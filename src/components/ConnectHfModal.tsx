@@ -36,7 +36,7 @@ export function ConnectHfModal({ state, name, failed, onConnect, onDisconnect, o
         setLeaving(true);
         void onConnect().catch(() => setLeaving(false));
       }}
-      className="fg-btn mt-3 w-full justify-center"
+      className="fg-btn mt-3 w-full !flex items-center justify-center gap-2"
     >
       {leaving ? <Loader2 className="h-4 w-4 animate-spin" /> : state === "ended" ? "Connect again" : "Connect Hugging Face"}
     </button>
@@ -58,7 +58,7 @@ export function ConnectHfModal({ state, name, failed, onConnect, onDisconnect, o
               <Check className="mt-0.5 h-5 w-5 shrink-0 text-[#7BE3A4]" />
               <span>{name ? `Signed in to Hugging Face as ${name}. ` : ""}Your songs now use your own free time, 5 minutes of singing power a day instead of 2.</span>
             </p>
-            <button type="button" onClick={onClose} className="fg-btn mt-5 w-full justify-center">Make a song</button>
+            <button type="button" onClick={onClose} className="fg-btn mt-5 w-full !flex items-center justify-center gap-2">Make a song</button>
             <button type="button" onClick={onDisconnect} className="mt-3 w-full py-2 text-sm text-[#B9C7E4] underline underline-offset-2 hover:text-white">Disconnect</button>
           </>
         ) : (

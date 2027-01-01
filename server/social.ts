@@ -221,6 +221,7 @@ interface OwnerTrack {
   model: string;
   createdAt: string;
   isPublic?: boolean;
+  engine?: string;
 }
 
 function ownerTracks(userKey: string): OwnerTrack[] {
@@ -263,6 +264,31 @@ export async function publicOwnerOf(trackId: string): Promise<string | null> {
   if (!ID_RE.test(trackId)) return null;
   const it = (await loadFeed()).find((i) => i.id === trackId);
   return it ? it.ownerKey : null;
+}
+
+export interface PublicSong {
+  title: string;
+  by: string;
+  coverUrl: string;
+  lyrics: string;
+  model: string;
+  ownVoice: boolean;
+}
+/** What anybody may see of a shared song (server/songPage.ts). Null when it is private, deleted or hidden. */
+export async function publicSong(trackId: string): Promise<PublicSong | null> {
+  if (!ID_RE.test(trackId)) return null;
+  const it = (await loadFeed()).find((i) => i.id === trackId);
+  if (!it) return null;
+  await loadUser(it.ownerKey);
+  const full = ownerTracks(it.ownerKey).find((t) => t.id === trackId);
+  return {
+    title: it.title,
+    by: displayName(await loadProfile(it.pid), it.pid),
+    coverUrl: full?.coverUrl || it.coverUrl,
+    lyrics: full?.lyrics || "",
+    model: it.model,
+    ownVoice: /my-voice/.test(full?.engine || ""),
+  };
 }
 
 /** Called when an owner deletes a song, so it also leaves the community feed. */

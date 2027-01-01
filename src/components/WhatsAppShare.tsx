@@ -63,7 +63,7 @@ export function WhatsAppShare({ track, onToast }: { track: Track; onToast?: (tex
 
   const send = async () => {
     if (!ready) return;
-    const pack = { files: [ready], text: `${track.title}. Made with FrostGospel: https://frostgospel.com` };
+    const pack = { files: [ready], text: `${track.title}. Made with FrostGospel: https://frostgospel.com${track.isPublic ? `/song/${track.id}` : ""}` };
     if (!navigator.canShare?.({ files: [ready] })) {
       saveBlob(ready, ready.name);
       onToast?.("Saved to your device. Open WhatsApp and attach it from there.");
@@ -75,6 +75,19 @@ export function WhatsAppShare({ track, onToast }: { track: Track; onToast?: (tex
       if (err instanceof Error && err.name === "AbortError") return; // the person closed the menu
       saveBlob(ready, ready.name);
       onToast?.("The share menu did not open, so the file was saved to your device.");
+    }
+  };
+
+  const sendLink = async () => {
+    const url = `https://frostgospel.com/song/${track.id}`;
+    try {
+      if (navigator.share) await navigator.share({ title: track.title, text: `Listen to ${track.title}`, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        onToast?.("The link is copied. Paste it in WhatsApp.");
+      }
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) onToast?.(`Copy this link: ${url}`);
     }
   };
 
@@ -95,6 +108,11 @@ export function WhatsAppShare({ track, onToast }: { track: Track; onToast?: (tex
             30-second Status video
           </button>
         </div>
+      )}
+      {track.isPublic && !busy && (
+        <button type="button" onClick={() => void sendLink()} className={`${choice} w-full`}>
+          Just the link (uses almost no data)
+        </button>
       )}
       {ready && !busy && (
         <button type="button" onClick={() => void send()} className="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-[#25D366] py-2.5 text-xs font-semibold text-[#06281A] hover:bg-[#4BE085]">

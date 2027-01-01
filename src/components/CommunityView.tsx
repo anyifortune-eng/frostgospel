@@ -40,6 +40,7 @@ interface CommunitySong {
   plays: number;
   likedByMe?: boolean;
   audioUrl: string;
+  model?: string;
   ownerName?: string;
   isOfficial?: boolean;
 }
@@ -976,6 +977,7 @@ function SongDrawer({
               by {song.ownerName}
             </button>
             <p className="text-[11px] text-slate-500 mt-1">{song.stylePrompt}</p>
+            {/^(ace-step|lyria)/.test(song.model || "") && <p className="text-[11px] text-slate-400 mt-1">Made with AI</p>}
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 text-slate-400 hover:text-white">
             <X className="w-4 h-4" />

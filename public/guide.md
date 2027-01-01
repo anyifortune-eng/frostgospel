@@ -170,6 +170,9 @@ The other choices: **Take my idea** makes a song from your tune with an AI singe
 ## Work on a song you made
 
 - **Share on WhatsApp**: open a song. **Whole song, small file** makes a file that costs less data to send. **30-second Status video** makes a tall video of the chorus with the words lighting up. When it says **Ready**, press it and choose WhatsApp.
+- **Just the link** (only for songs you shared to the Community): sends a page such as frostgospel.com/song/... Anybody can open it and play the song, without an account. Make the song private and the page stops working.
+- **Play without internet**: keeps the song on this phone. It then plays with no internet and uses no data. Press **On this phone. Remove** to take it off. It stays in your Library.
+- **Made with AI**: songs made by the free singer or Lyria carry this note in the Community and on their page. If your voice or song was used without your yes, open the song in the Community and press the report button.
 - **Song data** in the side menu: **Auto** plays a smaller version on mobile data and full quality on Wi-Fi. Downloads are always full quality.
 
 Open **Library** and tap a song. Three buttons matter most: **Share**, **Download** and **Open in Multitrack Studio**.
@@ -207,6 +210,18 @@ These work on every song, on your own device, with no credits:
 | **Lyric video** | Makes a tall video with the cover and the words lighting up as they are sung, for WhatsApp status or TikTok. It is made on your device, usually much faster than the length of the song |
 | **Words** (the microphone in the player) | Full-screen words that light up as they are sung. Press a line to jump to it. Press **Fix the timing**, then press once as each line starts, to set the timing yourself |
 | **Sample & Mashup** | Cut a part or blend two songs. Making a new song from the result needs Lyria. |
+
+
+## Church service
+
+Open https://frostgospel.com/service, or press **Church service** in the side menu.
+
+1. Give the service a name.
+2. Add parts: **Add a song** (from your Library), **Bible reading** (write Psalm 23:1-6; King James or World English), or **My own words** (notices, a hymn, an offering title).
+3. Use the arrows to change the order.
+4. Press **Start on the projector**. Press a part to start from it. Tap the screen or use the arrow keys or a clicker for the next slide. **Black screen** hides the words.
+
+**Send the order** sends the list to your choir or media team on WhatsApp. Services are kept on this device only, and work without internet once made. On a song, **Add to church service** puts it in the service at the top of your list.
 
 ## Studio
 

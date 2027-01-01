@@ -84,7 +84,7 @@ export function TrackCard({
 
   return (
     <article
-      className={`group flex items-center gap-4 p-3 rounded-lg border transition-colors ${
+      className={`group flex flex-wrap items-center gap-x-3 gap-y-1 p-3 sm:flex-nowrap sm:gap-4 rounded-lg border transition-colors ${
         selected
           ? "bg-[#152030] border-[#7DD3FC]/55"
           : isActive
@@ -116,7 +116,7 @@ export function TrackCard({
         <CoverImage src={track.coverUrl} alt={track.title} className="h-14 w-14 rounded-md" />
         <span
           className={`absolute inset-0 bg-black/50 flex items-center justify-center transition-opacity ${
-            isActive && isPlaying ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+            isActive && isPlaying ? "opacity-100" : "sm:opacity-0 sm:group-hover:opacity-100"
           }`}
         >
           {isActive && isPlaying ? (
@@ -146,7 +146,7 @@ export function TrackCard({
               />
             </span>
           )}
-          <h3 className="text-sm font-semibold text-[#E6ECF5] truncate">
+          <h3 className="text-sm font-semibold text-[#E6ECF5] line-clamp-2 break-words sm:block sm:truncate">
             {track.title}
           </h3>
           {track.pinned && (
@@ -158,14 +158,17 @@ export function TrackCard({
         </p>
         <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-1 flex-wrap font-mono tabular-nums">
           <span>{modelLabel}</span>
-          <span aria-hidden="true">·</span>
-          <span>{track.format.toUpperCase()}</span>
+          <span className="hidden sm:contents">
+            <span aria-hidden="true">·</span>
+            <span>{track.format.toUpperCase()}</span>
+          </span>
           {durationLabel && (
             <>
               <span aria-hidden="true">·</span>
               <span>{durationLabel}</span>
             </>
           )}
+          <span className="hidden sm:contents">
           {track.fileSizeBytes > 0 && (
             <>
               <span aria-hidden="true">·</span>
@@ -192,11 +195,12 @@ export function TrackCard({
               <span className="font-sans text-slate-500">{workspaceName}</span>
             </>
           )}
+          </span>
         </div>
       </button>
 
       {/* Inline Actions */}
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex w-full items-center justify-end gap-1 shrink-0 sm:w-auto">
         <button
           onClick={() => onToggleLike(track)}
           aria-label={track.liked ? "Unlike" : "Like"}

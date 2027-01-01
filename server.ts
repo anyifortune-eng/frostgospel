@@ -1,3 +1,4 @@
+import { registerSongPages } from "./server/songPage.ts";
 import crypto from "crypto";
 import "dotenv/config";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -1659,6 +1660,8 @@ app.post(
 registerSocialRoutes(app);
 registerPersonaRoutes(app);
 registerTeachRoutes(app, { upload: audioUpload.single("audio"), keepContext, requireAdmin: requireVerifiedAdmin });
+
+registerSongPages(app);
 
 // Public listening link for community songs. The owner is looked up here, so
 // no account id ever appears in a link.

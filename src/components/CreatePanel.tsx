@@ -1414,7 +1414,7 @@ export function CreatePanel({
                   {voiceUsage === "my-voice" && (
                     <label className="flex items-start gap-2 text-[11px] text-slate-300 leading-snug">
                       <input type="checkbox" checked={voiceIsMine} onChange={(e) => agreeVoice(e.target.checked)} className="mt-0.5 accent-[#7DD3FC]" />
-                      This is my own voice, or its owner said yes. Keep it on this device for my next songs.
+                      This is my own voice, or its owner said yes to this. For anyone under 18, a parent or guardian said yes. Keep it on this device for my next songs. X deletes it.
                     </label>
                   )}
                   <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#111620] border border-white/[0.06]">

@@ -23,13 +23,15 @@ import {
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AuthModal } from "./components/AuthModal";
-import { usePwaInstall } from "./lib/pwa";
+import { keepAppFiles, usePwaInstall } from "./lib/pwa";
 import { downloadTrackFile } from "./lib/download";
 import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
 import { ADD_TO_CLAUDE_URL } from "./lib/claudeLink";
 import { isMissingPart, reopenWithNewVersion, takeUnfinished, type Unfinished } from "./lib/updated";
 import { connectHf, disconnectHf, finishHf, hfAccount } from "./lib/hfSignIn";
+import { addPart, emptyService, loadServices, saveServices } from "./lib/churchService";
+import { dropSong, keepSong, keptUrl, loadKept } from "./lib/offlineSongs";
 import { playFullOnError, playUrl, setSoundMode, soundMode, type SoundMode } from "./lib/liteAudio";
 import type { HelperAction } from "../server/assistant";
 import type { HelperOutcome } from "./components/HelperChat";
@@ -81,6 +83,8 @@ const ExploreView = lazy(() => import("./components/ExploreView").then((m) => ({
 const HelperChat = lazy(() => import("./components/HelperChat").then((m) => ({ default: m.HelperChat })));
 const StudioView = lazy(() => import("./components/StudioView").then((m) => ({ default: m.StudioView })));
 const TrackInspector = lazy(() => import("./components/TrackInspector").then((m) => ({ default: m.TrackInspector })));
+const getOfflineScreens = () => void Promise.all([import("./components/TrackInspector"), import("./components/ServiceModal")]).then(keepAppFiles).catch(() => {});
+const ServiceModal = lazy(() => import("./components/ServiceModal").then((m) => ({ default: m.ServiceModal })));
 const ConnectHfModal = lazy(() => import("./components/ConnectHfModal").then((m) => ({ default: m.ConnectHfModal })));
 const TeachAiModal = lazy(() => import("./components/TeachAiModal").then((m) => ({ default: m.TeachAiModal })));
 const WelcomeFlow = lazy(() => import("./components/WelcomeFlow").then((m) => ({ default: m.WelcomeFlow })));
@@ -164,7 +168,7 @@ export default function App() {
   const [entryPhase, setEntryPhase] = useState<"boot" | "landing" | "auth" | "intent" | "app">(() => {
     try {
       if (typeof window === "undefined") return "boot";
-      if (window.location.pathname === "/connect") window.sessionStorage.setItem("fg_entered", "1");
+      if (/^\/(connect|service)$/.test(window.location.pathname)) window.sessionStorage.setItem("fg_entered", "1");
       const resumingVisit = window.sessionStorage.getItem("fg_entered") === "1";
       const fromClaudeLink = new URLSearchParams(window.location.search).has("song");
       return resumingVisit || fromClaudeLink ? "boot" : "landing";
@@ -224,6 +228,9 @@ export default function App() {
   }, [showHelper]);
   const [hf, setHf] = useState(hfAccount);
   const [showConnect, setShowConnect] = useState(() => window.location.pathname === "/connect");
+  const [showService, setShowService] = useState(() => window.location.pathname === "/service");
+  const [offline, setOffline] = useState(false);
+  const [keptIds, setKeptIds] = useState<Set<string>>(new Set());
   const [connectFailed, setConnectFailed] = useState(false);
   const [sound, setSound] = useState<SoundMode>(soundMode);
   const [publicLinks, setPublicLinks] = useState<PublicLinks>(EMPTY_PUBLIC_LINKS);
@@ -257,6 +264,37 @@ export default function App() {
     workspaces.forEach((w) => map.set(w.id, w.name));
     return map;
   }, [workspaces]);
+
+  const handleKeep = async (track: Track) => {
+    if (!studioOwnerKey) return;
+    try {
+      if (keptIds.has(track.id)) {
+        await dropSong(studioOwnerKey, track.id);
+        // The player may hold the copy that is now gone.
+        if (audioRef.current?.dataset.trackId === track.id && audioRef.current.src.startsWith("blob:")) {
+          audioRef.current.pause();
+          delete audioRef.current.dataset.trackId;
+          setIsPlaying(false);
+        }
+        setKeptIds((prev) => new Set([...prev].filter((id) => id !== track.id)));
+        showToast(`"${track.title}" was removed from this phone. It is still in your Library.`);
+      } else {
+        await keepSong(studioOwnerKey, track);
+        setKeptIds((prev) => new Set(prev).add(track.id));
+        getOfflineScreens();
+        showToast(`"${track.title}" now plays without internet.`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "That did not work. Please try again.", "err");
+    }
+  };
+
+  const handleAddToService = (track: Track) => {
+    const [first = emptyService(), ...rest] = loadServices();
+    const next = addPart(first, { kind: "song", title: track.title, text: track.lyrics });
+    if (!saveServices([next, ...rest])) return showToast("This phone has no room to save the service.", "err");
+    setShowService(true);
+  };
 
   const openConnect = () => {
     setHf(hfAccount());
@@ -323,10 +361,16 @@ export default function App() {
   const studioOwnerKey = authReady ? authUser?.uid || "guest" : null;
   useEffect(() => {
     if (!studioOwnerKey) return;
+    let kept: Track[] = [];
     (async () => {
       try {
+        kept = await loadKept(studioOwnerKey).catch(() => []);
+        setKeptIds(new Set(kept.map((t) => t.id)));
+        // These screens must already be on the phone when there is no internet.
+        if (kept.length || loadServices().some((x) => x.parts.length)) window.setTimeout(getOfflineScreens, 4000);
         const res = await fetch("/api/state");
         if (!res.ok) return;
+        setOffline(false);
         const data = await readJsonResponse<{
           workspaces: Workspace[];
           tracks: Track[];
@@ -355,7 +399,11 @@ export default function App() {
           setCustomSettings(data.customSettings);
         }
       } catch {
-        // Keep clean initial empty state
+        // No internet: the songs kept on this phone can still be played.
+        if (!navigator.onLine || kept.length) {
+          setOffline(true);
+          setTracks(kept);
+        }
       } finally {
         setLoadingState(false);
       }
@@ -544,7 +592,7 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !activeTrack) return;
     if (audio.dataset.trackId !== activeTrack.id) {
-      audio.src = playUrl(activeTrack.audioUrl);
+      audio.src = keptUrl(activeTrack.id) || playUrl(activeTrack.audioUrl);
       playFullOnError(audio, activeTrack.audioUrl);
       audio.dataset.trackId = activeTrack.id;
       audio.load();
@@ -1223,11 +1271,12 @@ export default function App() {
       if (a.type === "open_page") {
         if (a.page === "teach") setShowTeach(true);
         else if (a.page === "connect") setShowConnect(true);
+        else if (a.page === "service") setShowService(true);
         else if (a.page === "donate") setShowDonateModal(true);
         else if (a.page === "credits") setShowBillingModal(true);
         else go(a.page);
         moved = true;
-        done.push(`Opened ${{ teach: "Teach our AI", donate: "Support", credits: "Plans and credits", connect: "Get more free songs" }[a.page as string] || a.page.charAt(0).toUpperCase() + a.page.slice(1)}`);
+        done.push(`Opened ${{ teach: "Teach our AI", donate: "Support", credits: "Plans and credits", connect: "Get more free songs", service: "Church service" }[a.page as string] || a.page.charAt(0).toUpperCase() + a.page.slice(1)}`);
       } else if (a.type === "fill_song") {
         const engine = a.engine ? ({ free_singer: "ace-step", instant: "frost-synth", lyria: "lyria-4" } as const)[a.engine] : next.model;
         next = {
@@ -2152,6 +2201,17 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                setShowService(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors"
+            >
+              <Library className="w-3.5 h-3.5 text-[#FFD67A]" />
+              <span>Church service</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 openConnect();
                 setMobileMenuOpen(false);
               }}
@@ -2209,6 +2269,12 @@ export default function App() {
 
         {/* Main Viewport */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {offline && (
+            <div role="status" className="shrink-0 px-4 py-2 bg-[#1B2A4A] text-white text-xs font-medium leading-relaxed flex items-center justify-between gap-3">
+              <span>{tracks.length ? "No internet. These are the songs kept on this phone." : "No internet. Songs you keep on this phone will show here."}</span>
+              <button type="button" onClick={() => window.location.reload()} className="shrink-0 underline underline-offset-2">Try again</button>
+            </div>
+          )}
           {saveWarning && (
             <div role="alert" className="shrink-0 px-4 py-2 bg-amber-300 text-[#1B1302] text-xs font-medium leading-relaxed">
               New songs may disappear from your Library for now. Download any song you want to keep.
@@ -2788,6 +2854,9 @@ export default function App() {
                     onReusePrompt={handleReusePrompt}
                     onAnotherTake={handleAnotherTake}
                     onMyVoice={(t) => void handleMyVoice(t)}
+                    kept={keptIds.has(selectedTrack.id)}
+                    onKeep={handleKeep}
+                    onAddToService={handleAddToService}
                     onOpenInStudio={handleOpenInStudio}
                     libraryTracks={tracks}
                     onUseAsReference={handleUseAsReference}
@@ -2932,6 +3001,18 @@ export default function App() {
         />
       )}
 
+      {showService && (
+        <Suspense fallback={null}>
+          <ServiceModal
+            tracks={tracks}
+            onToast={showToast}
+            onClose={() => {
+              setShowService(false);
+              if (window.location.pathname === "/service") window.history.replaceState(null, "", "/");
+            }}
+          />
+        </Suspense>
+      )}
       {showConnect && (
         <Suspense fallback={null}>
           <ConnectHfModal
