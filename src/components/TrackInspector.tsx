@@ -2,6 +2,7 @@ import { SongRating } from "./SongRating";
 import { saveBlob } from "../lib/download";
 import { MasterPanel } from "./MasterPanel";
 import { LyricVideoPanel } from "./LyricVideoPanel";
+import { WhatsAppShare } from "./WhatsAppShare";
 import { SamplePanel } from "./SamplePanel";
 import { ChangePicker } from "./ChangePicker";
 import { LyricsProjector } from "./LyricsProjector";
@@ -378,6 +379,7 @@ export function TrackInspector({
               Another take (same words, new tune)
             </button>
           )}
+          <WhatsAppShare key={track.id} track={track} onToast={onToast} />
           {onMyVoice && !track.instrumental && (track.durationSec ?? 0) <= 245 && (
             <button
               type="button"

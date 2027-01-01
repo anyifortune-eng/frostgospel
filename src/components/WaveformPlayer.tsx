@@ -1,3 +1,4 @@
+import { playUrl } from "../lib/liteAudio";
 import {
   AudioLines,
   Download,
@@ -153,7 +154,7 @@ export function WaveformPlayer({
       try {
         const isLocal = track.audioUrl.startsWith("/api/");
         const res = await fetch(
-          track.audioUrl,
+          playUrl(track.audioUrl), // the same file the player uses, so it is not downloaded twice
           isLocal ? { credentials: "same-origin" } : { mode: "cors" }
         );
         if (!res.ok) return;

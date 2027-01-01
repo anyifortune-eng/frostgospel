@@ -1,3 +1,4 @@
+import { playFullOnError, playUrl } from "../lib/liteAudio";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -281,7 +282,8 @@ export function CommunityView({ signedIn, defaultName, myTracks, onStartChalleng
         return;
       }
       if (list) setQueue(list);
-      el.src = song.audioUrl;
+      el.src = playUrl(song.audioUrl);
+      playFullOnError(el, song.audioUrl);
       setPlayingId(song.id);
       void el.play().catch(() => toast("Could not play this song.", "err"));
       listenRef.current.start();

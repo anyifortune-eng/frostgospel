@@ -103,7 +103,6 @@ interface CreatePanelProps {
   /** The person's own free Hugging Face account is connected (more Free singer songs a day). */
   hfOn?: boolean;
   onConnectHf?: () => void;
-  onDisconnectHf?: () => void;
   signedIn: boolean;
   onDismissError: () => void;
   onSwitchToFreeAndGenerate: () => void;
@@ -134,7 +133,6 @@ export function CreatePanel({
   lyriaOff = false,
   hfOn = false,
   onConnectHf,
-  onDisconnectHf,
   signedIn,
   onDismissError,
   onSwitchToFreeAndGenerate,
@@ -704,9 +702,8 @@ export function CreatePanel({
             Free singer uses no credits. Your words go to ACE-Step, a free music engine on Hugging Face.{" "}
             {hfOn ? (
               <>
-                Your Hugging Face account is connected.{" "}
-                <button type="button" onClick={onDisconnectHf} className="text-[#7DD3FC] underline underline-offset-2">
-                  Disconnect
+                <button type="button" onClick={onConnectHf} className="text-[#7DD3FC] underline underline-offset-2">
+                  Your Hugging Face account is connected
                 </button>
               </>
             ) : (
@@ -751,7 +748,7 @@ export function CreatePanel({
                 onClick={onConnectHf}
                 className="w-full py-1.5 px-3 rounded-md bg-white hover:bg-slate-200 text-[#0A0D12] font-semibold text-xs transition-colors"
               >
-                Connect Hugging Face for more songs (free)
+                Get more free songs today
               </button>
             )}
             {(errorCode === "QUOTA_EXHAUSTED" || errorCode === "SINGER_LIMIT" || errorCode === "SINGER_BUSY") && (

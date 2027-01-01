@@ -29,7 +29,8 @@ import { clearPendingPayment, readPendingPayment } from "./lib/pendingPayment";
 import { FREE_MAX_DURATION_SEC, parseDurationTarget } from "./lib/duration";
 import { ADD_TO_CLAUDE_URL } from "./lib/claudeLink";
 import { isMissingPart, reopenWithNewVersion, takeUnfinished, type Unfinished } from "./lib/updated";
-import { connectHf, disconnectHf, finishHf, hfToken } from "./lib/hfSignIn";
+import { connectHf, disconnectHf, finishHf, hfAccount } from "./lib/hfSignIn";
+import { playFullOnError, playUrl, setSoundMode, soundMode, type SoundMode } from "./lib/liteAudio";
 import type { HelperAction } from "../server/assistant";
 import type { HelperOutcome } from "./components/HelperChat";
 import type { SharedSong } from "../server/claudeConnector";
@@ -80,6 +81,7 @@ const ExploreView = lazy(() => import("./components/ExploreView").then((m) => ({
 const HelperChat = lazy(() => import("./components/HelperChat").then((m) => ({ default: m.HelperChat })));
 const StudioView = lazy(() => import("./components/StudioView").then((m) => ({ default: m.StudioView })));
 const TrackInspector = lazy(() => import("./components/TrackInspector").then((m) => ({ default: m.TrackInspector })));
+const ConnectHfModal = lazy(() => import("./components/ConnectHfModal").then((m) => ({ default: m.ConnectHfModal })));
 const TeachAiModal = lazy(() => import("./components/TeachAiModal").then((m) => ({ default: m.TeachAiModal })));
 const WelcomeFlow = lazy(() => import("./components/WelcomeFlow").then((m) => ({ default: m.WelcomeFlow })));
 const WorkspacesView = lazy(() => import("./components/WorkspacesView").then((m) => ({ default: m.WorkspacesView })));
@@ -162,6 +164,7 @@ export default function App() {
   const [entryPhase, setEntryPhase] = useState<"boot" | "landing" | "auth" | "intent" | "app">(() => {
     try {
       if (typeof window === "undefined") return "boot";
+      if (window.location.pathname === "/connect") window.sessionStorage.setItem("fg_entered", "1");
       const resumingVisit = window.sessionStorage.getItem("fg_entered") === "1";
       const fromClaudeLink = new URLSearchParams(window.location.search).has("song");
       return resumingVisit || fromClaudeLink ? "boot" : "landing";
@@ -219,7 +222,10 @@ export default function App() {
   useEffect(() => {
     if (showHelper) setHelperLoaded(true);
   }, [showHelper]);
-  const [hfOn, setHfOn] = useState(() => hfToken() !== null);
+  const [hf, setHf] = useState(hfAccount);
+  const [showConnect, setShowConnect] = useState(() => window.location.pathname === "/connect");
+  const [connectFailed, setConnectFailed] = useState(false);
+  const [sound, setSound] = useState<SoundMode>(soundMode);
   const [publicLinks, setPublicLinks] = useState<PublicLinks>(EMPTY_PUBLIC_LINKS);
   const [showDonateModal, setShowDonateModal] = useState(false);
   const [showTeach, setShowTeach] = useState(false);
@@ -252,17 +258,25 @@ export default function App() {
     return map;
   }, [workspaces]);
 
+  const openConnect = () => {
+    setHf(hfAccount());
+    setConnectFailed(false);
+    setShowConnect(true);
+  };
+
   // Back from Hugging Face: put the typed words back and say what happened.
   useEffect(() => {
     void finishHf().then((back) => {
       if (!back) return;
       if (back.draft && typeof back.draft === "object") setComposer((prev) => ({ ...prev, ...(back.draft as Partial<ComposerState>) }));
-      setHfOn(hfToken() !== null);
+      setHf(hfAccount());
+      setConnectFailed(!back.ok);
+      setShowConnect(true);
       setNav("create");
       if (back.ok) {
+        setError(null);
         setErrorCode(null);
-        showToast("Hugging Face is connected. Press Create to sing your song.");
-      } else showToast("Hugging Face was not connected. Your words are still here.", "err");
+      }
     });
     // Runs once, when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -530,7 +544,8 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !activeTrack) return;
     if (audio.dataset.trackId !== activeTrack.id) {
-      audio.src = activeTrack.audioUrl;
+      audio.src = playUrl(activeTrack.audioUrl);
+      playFullOnError(audio, activeTrack.audioUrl);
       audio.dataset.trackId = activeTrack.id;
       audio.load();
     }
@@ -1207,11 +1222,12 @@ export default function App() {
     for (const a of actions) {
       if (a.type === "open_page") {
         if (a.page === "teach") setShowTeach(true);
+        else if (a.page === "connect") setShowConnect(true);
         else if (a.page === "donate") setShowDonateModal(true);
         else if (a.page === "credits") setShowBillingModal(true);
         else go(a.page);
         moved = true;
-        done.push(`Opened ${{ teach: "Teach our AI", donate: "Support", credits: "Plans and credits" }[a.page as string] || a.page.charAt(0).toUpperCase() + a.page.slice(1)}`);
+        done.push(`Opened ${{ teach: "Teach our AI", donate: "Support", credits: "Plans and credits", connect: "Get more free songs" }[a.page as string] || a.page.charAt(0).toUpperCase() + a.page.slice(1)}`);
       } else if (a.type === "fill_song") {
         const engine = a.engine ? ({ free_singer: "ace-step", instant: "frost-synth", lyria: "lyria-4" } as const)[a.engine] : next.model;
         next = {
@@ -2133,6 +2149,33 @@ export default function App() {
               <Mic2 className="w-3.5 h-3.5 text-[#FFD67A]" />
               <span>Teach our AI</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                openConnect();
+                setMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#7BE3A4]" />
+              <span>{hf.state === "on" ? "Hugging Face connected" : "Get more free songs"}</span>
+            </button>
+            <label className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-[11px] font-medium text-slate-400">
+              <span>Song data</span>
+              <select
+                value={sound}
+                onChange={(e) => {
+                  const mode = e.target.value as SoundMode;
+                  setSoundMode(mode);
+                  setSound(mode);
+                }}
+                className="rounded border border-white/[0.12] bg-[#111620] px-1.5 py-1 text-[11px] text-slate-200"
+              >
+                <option value="auto">Auto (small on mobile data)</option>
+                <option value="small">Always small</option>
+                <option value="full">Always full quality</option>
+              </select>
+            </label>
             <a
               href={ADD_TO_CLAUDE_URL}
               target="_blank"
@@ -2278,16 +2321,8 @@ export default function App() {
                   error={error}
                   errorCode={errorCode}
                   lyriaOff={lyriaOff}
-                  hfOn={hfOn}
-                  onConnectHf={() => {
-                    // The studio opens straight away on return, not the front page.
-                    window.sessionStorage.setItem("fg_entered", "1");
-                    void connectHf(composer);
-                  }}
-                  onDisconnectHf={() => {
-                    disconnectHf();
-                    setHfOn(false);
-                  }}
+                  hfOn={hf.state === "on"}
+                  onConnectHf={openConnect}
                   onDismissError={() => {
                     setError(null);
                     setErrorCode(null);
@@ -2897,6 +2932,29 @@ export default function App() {
         />
       )}
 
+      {showConnect && (
+        <Suspense fallback={null}>
+          <ConnectHfModal
+            state={hf.state}
+            name={hf.name}
+            failed={connectFailed}
+            onConnect={async () => {
+              // The studio opens straight away on return, not the front page.
+              window.sessionStorage.setItem("fg_entered", "1");
+              await connectHf(composer);
+            }}
+            onDisconnect={() => {
+              disconnectHf();
+              setHf(hfAccount());
+            }}
+            onClose={() => {
+              setShowConnect(false);
+              setConnectFailed(false);
+              if (window.location.pathname === "/connect") window.history.replaceState(null, "", "/");
+            }}
+          />
+        </Suspense>
+      )}
       {showTeach && (
         <Suspense fallback={null}>
           <TeachAiModal name={authUser?.displayName || ""} signedIn={Boolean(authUser)} onSignIn={() => { setShowTeach(false); setShowAuthModal(true); }} onClose={() => setShowTeach(false)} />

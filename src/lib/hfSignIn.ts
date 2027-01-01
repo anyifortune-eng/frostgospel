@@ -17,6 +17,16 @@ export function hfToken(): string | null {
   }
 }
 
+/** "ended": it was connected, but Hugging Face's key has run out. One press connects again. */
+export function hfAccount(): { state: "on" | "ended" | "off"; name: string } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || "null") as { token?: string; name?: string } | null;
+    return { state: hfToken() ? "on" : saved?.token ? "ended" : "off", name: saved?.name || "" };
+  } catch {
+    return { state: "off", name: "" };
+  }
+}
+
 export function disconnectHf(): void {
   try {
     localStorage.removeItem(KEY);
@@ -66,7 +76,10 @@ export async function finishHf(): Promise<{ ok: boolean; draft?: unknown } | nul
     });
     const data = (await res.json()) as { access_token?: string; expires_in?: number };
     if (!res.ok || !data.access_token) return { ok: false, draft: wait.draft };
-    localStorage.setItem(KEY, JSON.stringify({ token: data.access_token, until: Date.now() + (data.expires_in ?? 3600) * 1000 }));
+    const who = (await fetch("https://huggingface.co/oauth/userinfo", { headers: { Authorization: `Bearer ${data.access_token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)) as { preferred_username?: string } | null;
+    localStorage.setItem(KEY, JSON.stringify({ token: data.access_token, until: Date.now() + (data.expires_in ?? 3600) * 1000, name: String(who?.preferred_username || "").slice(0, 60) }));
     return { ok: true, draft: wait.draft };
   } catch {
     return { ok: false, draft: wait.draft };

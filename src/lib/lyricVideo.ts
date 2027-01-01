@@ -85,6 +85,8 @@ export interface LyricVideoOptions {
   coverUrl?: string;
   /** When each sung line starts (lineTimes.ts). Without it the lines are spread evenly. */
   lineTimes?: number[];
+  /** Only this part of the song. */
+  clip?: { from: number; seconds: number };
   /** Called about 4 times a second with 0..1. */
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
@@ -277,13 +279,15 @@ async function makeFast(opts: LyricVideoOptions): Promise<{ blob: Blob; mimeType
   await output.start();
   try {
     const bins = new Float32Array(128);
-    const frames = Math.ceil(duration * FPS);
+    const start = Math.max(0, Math.min(opts.clip?.from ?? 0, duration - 1));
+    const long = Math.min(duration - start, opts.clip?.seconds ?? duration);
+    const frames = Math.ceil(long * FPS);
     for (let f = 0; f < frames; f++) {
       if (opts.signal?.aborted) throw new Error("Lyric video cancelled.");
-      const t = f / FPS;
+      const t = start + f / FPS;
       if (f % FPS === 0) {
         const from = Math.round(t * sampleRate);
-        const to = Math.min(length, from + sampleRate);
+        const to = Math.min(length, from + sampleRate, Math.round((start + long) * sampleRate));
         if (to > from) {
           const piece = new AudioBuffer({ length: to - from, numberOfChannels: 2, sampleRate });
           piece.copyToChannel(left.subarray(from, to), 0);
@@ -295,7 +299,7 @@ async function makeFast(opts: LyricVideoOptions): Promise<{ blob: Blob; mimeType
         await new Promise((r) => setTimeout(r));
       }
       paint(t, spectrumAt(left, sampleRate, t, bins));
-      await pictures.add(t, 1 / FPS);
+      await pictures.add(f / FPS, 1 / FPS);
     }
     await output.finalize();
   } catch (err) {
@@ -309,6 +313,8 @@ async function makeFast(opts: LyricVideoOptions): Promise<{ blob: Blob; mimeType
 
 /** The slow way, for older browsers: plays the song once and records it. */
 async function recordLyricVideo(opts: LyricVideoOptions): Promise<{ blob: Blob; mimeType: string }> {
+  // This way plays the song from the start, so it cannot cut out a part.
+  if (opts.clip) throw new Error("This browser cannot make the short video. Use Chrome, or send the song file.");
   const mimeType = pickVideoMimeType();
   if (!mimeType) throw new Error("This browser can't record video. Try Chrome on Android or a computer.");
 

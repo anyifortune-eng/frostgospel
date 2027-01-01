@@ -1,6 +1,6 @@
 # FrostGospel guide
 
-How to use every part of FrostGospel, for people and for AI assistants. Site: https://frostgospel.com. Last checked against the app: 31 December 2026.
+How to use every part of FrostGospel, for people and for AI assistants. Site: https://frostgospel.com. Last checked against the app: 1 January 2027.
 
 ## What it is
 
@@ -38,12 +38,22 @@ If it stops after some hours, press the button again. **Disconnect** removes it 
 
 | Engine on the Create page | What it makes | Limits |
 |---|---|---|
-| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Sung by FrostGospel's own engine (built on ACE-Step, on Hugging Face). Every song follows the same band rules: the band plays together from the start, stays behind the voice and builds into each chorus. | Up to 4:00. About two full songs a day without a Hugging Face account, or one with your own voice, shared by people on the same network. Connect a free account for more. |
+| **Free singer** (real voice) | A full song with a real-sounding singer, saved as MP3. Uses no credits. Sung by FrostGospel's own engine (built on ACE-Step, on Hugging Face). Every song follows the same band rules: the band plays together from the start, stays behind the voice and builds into each chorus. | Up to 4:00. About two full songs a day without a Hugging Face account, or one with your own voice, shared by people on the same network. Connect a free account for about 4 or 5 a day (see Get more free songs). |
 | **Instant** (no singing) | Music only, made quickly on our server, saved as WAV. Good for practice or for singing on yourself. | Up to 4:00. Uses 1 credit. |
 | **Lyria 4** (best + vocals) | A full song with real-sounding singing, made by Google. Needs sign-in. | Up to 4:00. Works only when the site owner has paid Google billing switched on. |
 | **Quick idea** (30-second clip) | A short clip by Google. Needs sign-in. | 30 seconds, MP3. Same billing rule. |
 
 When the small words under the Lyria buttons say **not on yet**, choose **Free singer**. A song that fails does not use a credit.
+
+### Get more free songs
+
+The singing runs on Hugging Face, a free service for AI. With your own free account you get about 4 or 5 full songs a day instead of 2. No card is needed.
+
+1. Open https://frostgospel.com/connect, or press **Get more free songs** in the side menu.
+2. No account yet? Press **Open Hugging Face sign up**, then press the link in the email they send you.
+3. Press **Connect Hugging Face**, then **Authorize** on their page. You come back to FrostGospel by yourself.
+
+Hugging Face keeps the connection for a short time only. When it ends, open the same page and press **Connect again**. FrostGospel sees only your public name there, never your password.
 
 Each free account gets 3 song credits a day. They come back at midnight UTC (1 a.m. in Lagos). A song from Instant or Lyria, or a new version, uses 1 credit. Free singer uses none. The tools that work on your own device, marked "no credits" below, use none.
 
@@ -158,6 +168,9 @@ First the free singer makes the song, then your voice takes the singer's place o
 The other choices: **Take my idea** makes a song from your tune with an AI singer, **Use raw clip** puts your recording itself in the song, **Not this time** makes the song without your voice. Only use your own voice, or a voice whose owner said yes.
 
 ## Work on a song you made
+
+- **Share on WhatsApp**: open a song. **Whole song, small file** makes a file that costs less data to send. **30-second Status video** makes a tall video of the chorus with the words lighting up. When it says **Ready**, press it and choose WhatsApp.
+- **Song data** in the side menu: **Auto** plays a smaller version on mobile data and full quality on Wi-Fi. Downloads are always full quality.
 
 Open **Library** and tap a song. Three buttons matter most: **Share**, **Download** and **Open in Multitrack Studio**.
 
