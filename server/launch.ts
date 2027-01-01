@@ -2,7 +2,10 @@
  * Paid plans are switched off until the launch date. Everyone uses FrostGospel
  * free until then, and payments open by themselves on the day.
  *
- * Launch: February 2, 2027, 00:00 Lagos time (WAT, UTC+1).
+ * They also stay closed until the singing that plans pay for has been tested: PAID_SINGER_READY=true in the server
+ * settings. Without it the date alone never opens payments (the owner's decision, 1 January 2027).
+ *
+ * Launch: not before February 2, 2027, 00:00 Lagos time (WAT, UTC+1).
  * To move the date, set PAYMENTS_START_DATE (for example 2027-03-01T00:00:00+01:00)
  * in the server settings. Nothing else needs to change.
  */
@@ -18,16 +21,16 @@ export function paymentsOpensAt(): Date {
 }
 
 export function paymentsOpen(now: Date = new Date()): boolean {
-  return now.getTime() >= paymentsOpensAt().getTime();
+  return process.env.PAID_SINGER_READY === "true" && now.getTime() >= paymentsOpensAt().getTime();
 }
 
 export function launchInfo(now: Date = new Date()) {
   const opens = paymentsOpensAt();
-  const open = now.getTime() >= opens.getTime();
+  const open = paymentsOpen(now);
   return {
     paymentsOpen: open,
     paymentsOpensAt: opens.toISOString(),
-    daysUntilPayments: open ? 0 : Math.ceil((opens.getTime() - now.getTime()) / 86_400_000),
+    daysUntilPayments: open ? 0 : Math.max(0, Math.ceil((opens.getTime() - now.getTime()) / 86_400_000)),
   };
 }
 
@@ -39,6 +42,6 @@ export function requirePaymentsOpen(_req: Request, res: Response, next: NextFunc
   }
   res.status(403).json({
     code: "PAYMENTS_NOT_OPEN",
-    error: "Paid plans open on February 2, 2027. FrostGospel is free to use until then.",
+    error: "Paid plans are not open yet. FrostGospel is free to use until then.",
   });
 }

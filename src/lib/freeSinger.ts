@@ -38,14 +38,14 @@ export const OWN_SINGER = "Fortune-Anyi/frostgospel-singer";
 export const getReady = () => Promise.all([import("@gradio/client"), import("@breezystack/lamejs")]);
 
 /** Runs one job on a public page and gives back its first answer. */
-export async function ask(page: string, endpoint: string, input: Record<string, unknown>, limitMs: number, onStatus: Status): Promise<unknown> {
+export async function ask(page: string, endpoint: string, input: Record<string, unknown>, limitMs: number, onStatus: Status, all = false): Promise<unknown> {
   const { Client } = await import("@gradio/client");
   let app: GradioClient | null = null;
   let timer = 0;
   const work = (async () => {
     app = await Client.connect(page, { events: ["data", "status"], token: (hfToken() ?? undefined) as `hf_${string}` | undefined });
     for await (const m of app.submit(endpoint, input)) {
-      if (m.type === "data") return (m.data as unknown[])[0];
+      if (m.type === "data") return all ? m.data : (m.data as unknown[])[0];
       if (m.type === "status") {
         if (m.stage === "error") throw new Error(String(m.message || "The free engine stopped."));
         if (typeof m.position === "number" && m.position > 0) onStatus(`Waiting in line: ${m.position} ahead of you`);
@@ -249,11 +249,11 @@ export function readWav(data: ArrayBuffer): { channels: number; rate: number; sa
 }
 
 /** 256 kbit/s MP3: about 1.9 MB a minute instead of 11. */
-export async function wavToMp3(data: ArrayBuffer): Promise<{ mp3: Blob; durationSec: number }> {
+export async function wavToMp3(data: ArrayBuffer, kbps = 256): Promise<{ mp3: Blob; durationSec: number }> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const { channels, rate, samples } = readWav(data);
   const frames = Math.floor(samples.length / channels);
-  const encoder = new Mp3Encoder(2, rate, 256);
+  const encoder = new Mp3Encoder(2, rate, kbps);
   // MP3 needs a little room at the top, or loud parts crackle.
   let peak = 1;
   for (const v of samples) if (v > peak || -v > peak) peak = Math.abs(v);

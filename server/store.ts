@@ -127,6 +127,28 @@ export async function proveStorageWorks(
   }
 }
 
+/**
+ * One Firestore record can hold 1 MB. A library grows past that after a few hundred songs, so older songs live in
+ * records of their own, 20 each, counted from the OLDEST song: adding a new song then changes only the main record.
+ */
+export const SONGS_PER_PART = 20;
+export function splitLibrary(data: Json): { main: Json; parts: unknown[][] } {
+  const songs = Array.isArray(data.tracks) ? (data.tracks as unknown[]) : [];
+  const count = Math.max(0, Math.floor(songs.length / SONGS_PER_PART) - 1);
+  const main: Json = { ...data };
+  delete main.trackParts;
+  if (!count) return { main, parts: [] };
+  const oldest = [...songs].reverse();
+  const parts = Array.from({ length: count }, (_, i) => oldest.slice(i * SONGS_PER_PART, (i + 1) * SONGS_PER_PART).reverse());
+  return { main: { ...main, tracks: songs.slice(0, songs.length - count * SONGS_PER_PART), trackParts: count }, parts };
+}
+export function joinLibrary(main: Json, parts: unknown[][]): Json {
+  const out: Json = { ...main };
+  delete out.trackParts;
+  if (parts.length) out.tracks = [...((main.tracks as unknown[]) || []), ...[...parts].reverse().flat()];
+  return out;
+}
+
 async function createFirestoreBackend(): Promise<Backend | null> {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
   // AI Studio's Starter Tier does not let owners create key files, but a published
@@ -151,6 +173,9 @@ async function createFirestoreBackend(): Promise<Backend | null> {
     db.settings({ ignoreUndefinedProperties: true });
     const globalRef = db.collection("frostgospel_global").doc("config");
     const users = db.collection("frostgospel_users");
+    const older = db.collection("frostgospel_user_songs");
+    // What each older record holds now, so an unchanged one is not written again.
+    const written = new Map<string, string>();
     if (!raw) await proveStorageWorks(db.collection("frostgospel_global").doc("storage_check"));
     const clean = (d: Json) => JSON.parse(JSON.stringify(d)) as Json;
     return {
@@ -164,10 +189,26 @@ async function createFirestoreBackend(): Promise<Backend | null> {
       },
       async getUser(key) {
         const snap = await users.doc(key).get();
-        return snap.exists ? (snap.data() as Json) : null;
+        if (!snap.exists) return null;
+        const main = snap.data() as Json;
+        const count = Number(main.trackParts) || 0;
+        const docs = await Promise.all(Array.from({ length: count }, (_, i) => older.doc(`${key}__${i}`).get()));
+        // A missing record must never be read as "no songs": the next save would then delete them for good.
+        if (docs.some((d) => !d.exists)) throw new Error("Some older songs could not be opened. Please try again.");
+        const parts = docs.map((d) => (d.data() as { songs: unknown[] }).songs);
+        parts.forEach((songs, i) => written.set(`${key}__${i}`, JSON.stringify(songs)));
+        return joinLibrary(main, parts);
       },
       async setUser(key, data) {
-        await users.doc(key).set(clean(data));
+        const { main, parts } = splitLibrary(clean(data));
+        const changed = parts.map((songs, i) => ({ id: `${key}__${i}`, songs, text: JSON.stringify(songs) })).filter((p) => written.get(p.id) !== p.text);
+        if (!changed.length) return void (await users.doc(key).set(main));
+        // All or nothing, so a song is never lost between two records. 100 records stay far under the 10 MB limit of one write.
+        const batch = db.batch();
+        batch.set(users.doc(key), main);
+        for (const p of changed) batch.set(older.doc(p.id), { songs: p.songs });
+        await batch.commit();
+        for (const p of changed) written.set(p.id, p.text);
       },
       async listUsers() {
         const snap = await users.limit(2000).get();

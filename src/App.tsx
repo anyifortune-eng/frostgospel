@@ -38,8 +38,6 @@ import type { HelperOutcome } from "./components/HelperChat";
 import type { SharedSong } from "../server/claudeConnector";
 import { Mic2 } from "lucide-react";
 import { EMPTY_PUBLIC_LINKS, fetchPublicLinks, type PublicLinks } from "./lib/publicLinks";
-import { LaunchReminder } from "./components/LaunchReminder";
-import { ProComingSoon } from "./components/ProComingSoon";
 import { CreatePanel, type ComposerState } from "./components/CreatePanel";
 import { GoogleLogo } from "./components/GoogleLogo";
 import { LandingPage } from "./components/LandingPage";
@@ -63,6 +61,7 @@ import {
 import type {
   AdminSettings,
   BillingStatus,
+  PlanId,
   CustomSetting,
   EditType,
   ExploreTemplate,
@@ -85,6 +84,8 @@ const StudioView = lazy(() => import("./components/StudioView").then((m) => ({ d
 const TrackInspector = lazy(() => import("./components/TrackInspector").then((m) => ({ default: m.TrackInspector })));
 const getOfflineScreens = () => void Promise.all([import("./components/TrackInspector"), import("./components/ServiceModal")]).then(keepAppFiles).catch(() => {});
 const ServiceModal = lazy(() => import("./components/ServiceModal").then((m) => ({ default: m.ServiceModal })));
+const ChordChart = lazy(() => import("./components/ChordChart").then((m) => ({ default: m.ChordChart })));
+const ChoirTrainer = lazy(() => import("./components/ChoirTrainer").then((m) => ({ default: m.ChoirTrainer })));
 const ConnectHfModal = lazy(() => import("./components/ConnectHfModal").then((m) => ({ default: m.ConnectHfModal })));
 const TeachAiModal = lazy(() => import("./components/TeachAiModal").then((m) => ({ default: m.TeachAiModal })));
 const WelcomeFlow = lazy(() => import("./components/WelcomeFlow").then((m) => ({ default: m.WelcomeFlow })));
@@ -131,8 +132,6 @@ const DEFAULT_BILLING: BillingStatus = {
   creditsRemaining: 3,
   dailyFreeLimit: 3,
   nextDailyResetAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-  weeklyLimit: 100,
-  priceNgnWeekly: 1000,
   renewsAt: null,
   totalGenerated: 0,
   demoMode: true,
@@ -161,6 +160,8 @@ export default function App() {
   const [customSettings, setCustomSettings] = useState<CustomSetting[]>([]);
   const [showBillingModal, setShowBillingModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  /** The chord chart or the choir trainer of one song. */
+  const [songTool, setSongTool] = useState<{ id: string; tool: "chords" | "choir" } | null>(null);
   const [resendingVerify, setResendingVerify] = useState(false);
   const [loadingState, setLoadingState] = useState(true);
   // Someone mid-visit (or arriving from a Claude link) waits on the short boot screen so they land back in the app.
@@ -254,6 +255,7 @@ export default function App() {
     [tracks, activeTrackId]
   );
 
+  const toolTrack = songTool ? tracks.find((t) => t.id === songTool.id) || null : null;
   const selectedTrack = useMemo(
     () => tracks.find((t) => t.id === selectedTrackId) || null,
     [tracks, selectedTrackId]
@@ -436,7 +438,7 @@ export default function App() {
         if (res.ok) {
           clearPendingPayment();
           if (data.billing) setBilling(data.billing);
-          showToast(data.message || "Payment confirmed. Pro Weekly Pass active.");
+          showToast(data.message || "Payment confirmed.");
         } else if (fromUrl) {
           showToast(data.error || "We couldn't confirm the payment yet. Open Plans and tap \"I've paid\".", "err");
         }
@@ -802,6 +804,13 @@ export default function App() {
       setError(simple ? "Please describe the song you want to create." : "Please enter a style or lyrics.");
       return;
     }
+    // Said before the singing starts, so nobody waits for a song that cannot be kept.
+    if (!authUser && tracks.length >= 3) {
+      setShowAuthModal(true);
+      return showToast("Please sign in to keep more songs. It is free.", "err");
+    }
+    if (authUser && !billing.isUnlimited && billing.libraryRoom && tracks.length >= billing.libraryRoom)
+      return showToast(`Your Library is full (${billing.libraryRoom} songs). Download and delete some songs, then try again.`, "err");
     setGenerationSteps([]);
     setGenerationLabel("Making your song...");
     setIsGenerating(true);
@@ -1024,21 +1033,12 @@ export default function App() {
     }
   }, []);
 
-  const handleActivatePro = async (): Promise<string> => {
-    const authHeaders = await getAuthBearerHeader();
-    const res = await fetch("/api/billing/activate", { method: "POST", headers: authHeaders });
+  const handleTryPlan = async (plan: PlanId | null): Promise<string> => {
+    const res = await fetch("/api/billing/activate", { method: "POST", headers: { ...(await getAuthBearerHeader()), "Content-Type": "application/json" }, body: JSON.stringify({ plan }) });
     const data = await readJsonResponse<{ error?: string; billing?: BillingStatus; message?: string }>(res);
-    if (!res.ok) throw new Error(data.error || "Activation failed.");
+    if (!res.ok) throw new Error(data.error || "That did not work.");
     if (data.billing) setBilling(data.billing);
-    return data.message || "Pro Weekly Pass activated.";
-  };
-
-  const handleCancelPro = async (): Promise<string> => {
-    const res = await fetch("/api/billing/cancel", { method: "POST" });
-    const data = await readJsonResponse<{ error?: string; billing?: BillingStatus; message?: string }>(res);
-    if (!res.ok) throw new Error(data.error || "Update failed.");
-    if (data.billing) setBilling(data.billing);
-    return data.message || "Returned to Free tier.";
+    return data.message || "Done.";
   };
 
   const handleRedeemCode = async (code: string): Promise<string> => {
@@ -1356,6 +1356,12 @@ export default function App() {
           undos.push(() => setComposer(before));
           go("create");
           done.push(`Put the words and style of ${name} in the Create page`);
+        } else if (a.type === "show_chords" || a.type === "choir_parts") {
+          if (a.type === "choir_parts" && song.instrumental) done.push(`${name} has no singing, so it has no choir parts`);
+          else {
+            openSongTool(song, a.type === "show_chords" ? "chords" : "choir");
+            done.push(a.type === "show_chords" ? `Opened the chords of ${name}` : `Opened the choir parts of ${name}`);
+          }
         } else if (a.type === "open_in_studio") {
           handleOpenInStudio(song);
           moved = true;
@@ -1599,6 +1605,11 @@ export default function App() {
     void runFreeSinger(c);
   };
 
+  const openSongTool = (track: Track, tool: "chords" | "choir") => {
+    setIsPlaying(false);
+    setSongTool({ id: track.id, tool });
+  };
+
   /** A finished song sung again with the voice saved on this device. It is a new song, so the first one stays. */
   const handleMyVoice = async (track: Track) => {
     if (isGenerating) return showToast("One song is being made. Please wait for it first.", "err");
@@ -1668,7 +1679,7 @@ export default function App() {
 
   const isVerifiedAdmin = isVerifiedAdminUser(authUser);
   const canExtendedDuration =
-    (isVerifiedAdmin && billing.isUnlimited) || billing.plan === "pro_weekly";
+    (isVerifiedAdmin && billing.isUnlimited) || billing.plan !== "free";
 
   const sortedRecentTracks = useMemo(() => {
     const q = feedSearch.trim().toLowerCase();
@@ -2123,12 +2134,22 @@ export default function App() {
                   >
                     Open Admin Panel
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowBillingModal(true);
+                      setMobileMenuOpen(false);
+                    }}
+                    className="w-full rounded-md bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/[0.12]"
+                  >
+                    Plans and prices
+                  </button>
                 </>
               ) : (
                 <>
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-white">
-                      {billing.plan === "pro_weekly" ? "Pro Weekly" : "Free Daily"}
+                      {billing.plan === "max" ? "Max" : billing.plan === "pro" ? "Pro" : "Free"}
                     </span>
                     <span className="font-mono tabular-nums text-[#7DD3FC]">
                       {billing.creditsRemaining} left
@@ -2144,9 +2165,7 @@ export default function App() {
                             (billing.creditsRemaining /
                               Math.max(
                                 1,
-                                billing.plan === "pro_weekly"
-                                  ? billing.weeklyLimit
-                                  : billing.dailyFreeLimit
+                                billing.dailyLimit ?? billing.dailyFreeLimit
                               )) *
                               100
                           )
@@ -2167,9 +2186,7 @@ export default function App() {
                     }}
                     className="w-full py-1.5 px-2.5 rounded-md bg-white/[0.06] hover:bg-[#7DD3FC] hover:text-[#0A0D12] text-[11px] font-medium text-slate-200 transition-colors"
                   >
-                    {billing.plan === "pro_weekly"
-                      ? "Manage plan"
-                      : `Upgrade · ₦${billing.priceNgnWeekly.toLocaleString()}/wk`}
+                    {billing.plan === "free" ? "See Pro and Max" : "Your plan"}
                   </button>
                 </>
               )}
@@ -2854,6 +2871,7 @@ export default function App() {
                     onReusePrompt={handleReusePrompt}
                     onAnotherTake={handleAnotherTake}
                     onMyVoice={(t) => void handleMyVoice(t)}
+                    onTool={openSongTool}
                     kept={keptIds.has(selectedTrack.id)}
                     onKeep={handleKeep}
                     onAddToService={handleAddToService}
@@ -2902,6 +2920,26 @@ export default function App() {
       )}
       {wordsOpen && activeTrack && !activeTrack.instrumental && activeTrack.lyrics.trim() && (
         <LyricsNow key={activeTrack.id} track={activeTrack} audioRef={audioRef} isPlaying={isPlaying} onTogglePlay={() => setIsPlaying((p) => !p)} onTimes={keepLineTimes} onClose={() => setWordsOpen(false)} />
+      )}
+
+      {toolTrack && (
+        <Suspense fallback={null}>
+          {songTool!.tool === "chords" ? (
+            <ChordChart key={toolTrack.id} track={toolTrack} onTimes={keepLineTimes} onToast={showToast} onClose={() => setSongTool(null)} />
+          ) : (
+            <ChoirTrainer
+              key={toolTrack.id}
+              track={toolTrack}
+              onTimes={keepLineTimes}
+              onToast={showToast}
+              onConnect={() => {
+                setSongTool(null);
+                openConnect();
+              }}
+              onClose={() => setSongTool(null)}
+            />
+          )}
+        </Suspense>
       )}
 
       {/* Phone tab bar (like Suno and BandLab): the main places one tap away. */}
@@ -2974,10 +3012,7 @@ export default function App() {
       {toastOverlay}
 
       {/* Affordable Weekly Plan & Credits Modal */}
-      {showBillingModal && billing.paymentsOpen === false && (
-        <ProComingSoon billing={billing} onClose={() => setShowBillingModal(false)} />
-      )}
-      {showBillingModal && billing.paymentsOpen !== false && (
+      {showBillingModal && (
         <Suspense fallback={null}>
           <BillingModal
             billing={billing}
@@ -2985,20 +3020,10 @@ export default function App() {
             allowPromoCodes={settings?.allowPromoCodes ?? true}
             onClose={() => setShowBillingModal(false)}
             onBillingChange={setBilling}
-            onActivatePro={handleActivatePro}
-            onCancelPro={handleCancelPro}
+            onTryPlan={handleTryPlan}
             onRedeemCode={handleRedeemCode}
           />
         </Suspense>
-      )}
-
-      {!showHelper && (
-        <LaunchReminder
-          ready={tracks.length > 0}
-          paymentsOpen={billing.paymentsOpen !== false}
-          daysLeft={billing.daysUntilPayments}
-          onSeeDetails={() => setShowBillingModal(true)}
-        />
       )}
 
       {showService && (

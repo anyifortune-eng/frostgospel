@@ -196,8 +196,11 @@ export function correctionCurve(
   return out;
 }
 
-/** Moves the pitch of every channel by the curve. Length and timing stay the same. */
-export function shiftPitch(channels: Float32Array[], track: PitchTrack, semitones: Float32Array): Float32Array[] {
+/**
+ * Moves the pitch of every channel by the curve. Length and timing stay the same.
+ * `size` is the size of the singer: above 1 sounds like a bigger person (a man), below 1 like a smaller one (a woman).
+ */
+export function shiftPitch(channels: Float32Array[], track: PitchTrack, semitones: Float32Array, size = 1): Float32Array[] {
   const length = channels[0].length;
   const { hop, sampleRate, hz } = track;
   const frameAt = (s: number) => Math.max(0, Math.min(hz.length - 1, Math.round(s / hop)));
@@ -235,7 +238,18 @@ export function shiftPitch(channels: Float32Array[], track: PitchTrack, semitone
     const left = m > 0 ? centre - marks[m - 1] : idle;
     const right = m + 1 < marks.length ? marks[m + 1] - centre : idle;
     const pos = Math.round(at);
-    for (let k = -left + 1; k < right; k++) {
+    if (size !== 1 && hz[frameAt(at)]) {
+      const wide = Math.floor(right * size);
+      for (let k = -Math.floor(left * size) + 1; k < wide; k++) {
+        const from = centre + k / size;
+        const to = pos + k;
+        if (from < 0 || from >= length - 1 || to < 0 || to >= length) continue;
+        const w = 0.5 + 0.5 * Math.cos((Math.PI * k) / (k < 0 ? left * size : right * size));
+        const a = Math.floor(from);
+        weight[to] += w;
+        for (let c = 0; c < channels.length; c++) outs[c][to] += (channels[c][a] + (channels[c][a + 1] - channels[c][a]) * (from - a)) * w;
+      }
+    } else for (let k = -left + 1; k < right; k++) {
       const from = centre + k;
       const to = pos + k;
       if (from < 0 || from >= length || to < 0 || to >= length) continue;

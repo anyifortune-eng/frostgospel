@@ -23,7 +23,17 @@ export type ImageModelChoice = "lyria-3.5" | "lyria-3-clip-preview";
 
 export type EditType = "extend" | "inpaint" | "stem" | "lyrics" | "cover" | "remaster" | "change";
 
-export type PlanTier = "free" | "pro_weekly";
+export type PlanTier = "free" | "pro" | "max";
+export type PlanId = "pro_week" | "pro_month" | "pro_year" | "max_week" | "max_month" | "max_year";
+export interface PlanOffer {
+  id: PlanId;
+  tier: "pro" | "max";
+  name: string;
+  priceNgn: number;
+  months: number;
+  songs: number;
+  firstBonusDays: number;
+}
 
 export interface AdminSettings {
   adminEmail: string;
@@ -78,8 +88,14 @@ export interface BillingStatus {
   creditsRemaining: number;
   dailyFreeLimit: number;
   nextDailyResetAt: string;
-  weeklyLimit: number;
-  priceNgnWeekly: number;
+  /** Instant songs a day on the present plan. */
+  dailyLimit?: number;
+  songsLeft?: number;
+  songsEach?: number;
+  libraryRoom?: number;
+  /** True until the first monthly purchase: then the extra days are shown. */
+  firstBonus?: boolean;
+  plans?: PlanOffer[];
   renewsAt: string | null;
   totalGenerated: number;
   demoMode: boolean;

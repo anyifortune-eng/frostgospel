@@ -23,6 +23,7 @@ import {
 } from "../lib/firebase";
 import { GoogleLogo } from "./GoogleLogo";
 import { TeachAiReview } from "./TeachAiModal";
+import { BusinessPanel } from "./BusinessPanel";
 import type {
   AdminAiMessage,
   AdminSettings,
@@ -53,7 +54,7 @@ interface AdminPanelProps {
   onDownloadTrack: (track: Track) => void;
 }
 
-type AdminTab = "ai" | "settings" | "promos" | "tracks" | "teach";
+type AdminTab = "business" | "ai" | "settings" | "promos" | "tracks" | "teach";
 
 const QUICK_AI_COMMANDS = [
   "Approve my recordings in Teach our AI. I sang them myself and they are my own songs.",
@@ -629,6 +630,7 @@ export function AdminPanel({
     { id: "promos", label: "Promo Codes" },
     { id: "tracks", label: `Tracks (${tracks.length})` },
     { id: "teach", label: "Teach our AI" },
+    { id: "business", label: "Money and people" },
   ];
 
   return (
@@ -895,47 +897,6 @@ export function AdminPanel({
                     setDraft({
                       ...draft,
                       dailyFreeCredits: Math.max(0, Math.min(500, Number(e.target.value) || 0)),
-                    })
-                  }
-                  className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs font-mono tabular-nums text-white focus:border-[#7DD3FC]/60 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="pro-price" className="text-xs text-slate-400">
-                  Pro Weekly price (₦)
-                </label>
-                <input
-                  id="pro-price"
-                  type="number"
-                  min={100}
-                  max={100000}
-                  step={50}
-                  value={draft.weeklyProPriceNgn}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      weeklyProPriceNgn: Math.max(100, Number(e.target.value) || 1000),
-                    })
-                  }
-                  className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs font-mono tabular-nums text-white focus:border-[#7DD3FC]/60 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="pro-limit" className="text-xs text-slate-400">
-                  Pro Weekly song limit
-                </label>
-                <input
-                  id="pro-limit"
-                  type="number"
-                  min={10}
-                  max={5000}
-                  value={draft.weeklyProLimit}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      weeklyProLimit: Math.max(10, Number(e.target.value) || 100),
                     })
                   }
                   className="w-full rounded-lg bg-[#090C11] border border-white/[0.08] px-3 py-2 text-xs font-mono tabular-nums text-white focus:border-[#7DD3FC]/60 focus:outline-none"
@@ -1419,7 +1380,7 @@ export function AdminPanel({
                   onChange={(e) => setNewPromoPro(e.target.checked)}
                   className="accent-[#7DD3FC] h-3.5 w-3.5 rounded"
                 />
-                Includes Pro Weekly
+                Includes a week of Pro (no paid singing)
               </label>
               <button
                 type="submit"
@@ -1463,6 +1424,7 @@ export function AdminPanel({
 
       {/* TRACKS TAB */}
       {tab === "teach" && <TeachAiReview />}
+      {tab === "business" && <BusinessPanel />}
 
       {tab === "tracks" && (
         <section className="rounded-xl bg-[#0F131B] border border-white/[0.08] overflow-hidden">

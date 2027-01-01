@@ -73,7 +73,7 @@ export function DonateModal({ links, onClose }: DonateModalProps) {
         </div>
 
         <p className="mt-4 text-sm leading-relaxed text-[#C9D5EC]">
-          FrostGospel is free for everyone until 2 February 2027. Voluntary donations help keep hosting and music tools running for gospel creators everywhere.
+          FrostGospel is free to use. Voluntary donations help keep hosting and music tools running for gospel creators everywhere.
         </p>
 
         <div className="mt-5">

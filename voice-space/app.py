@@ -152,9 +152,9 @@ def time_needed(song, voice, *_):
         return 50
 
 
-@gpu(duration=time_needed)
-@torch.no_grad()
-def make(song_path, voice_path, folder):
+def take_apart(song_path):
+    """The singing and the band."""
+    # Each has both channels.
     song = librosa.load(song_path, sr=RATE, mono=False)[0]
     song = np.stack([song, song]) if song.ndim == 1 else song[:2]
     song = song[:, : MAX_SONG * RATE]
@@ -162,7 +162,13 @@ def make(song_path, voice_path, folder):
     middle, spread = wave.mean(), wave.std() + 1e-6
     parts = apply_model(splitter, ((wave - middle) / spread)[None], device=singer.device, split=True, overlap=0.15, shifts=0)[0]
     vocals = (parts[VOCALS] * spread + middle).cpu().numpy()
-    band = song - vocals
+    return vocals, song - vocals
+
+
+@gpu(duration=time_needed)
+@torch.no_grad()
+def make(song_path, voice_path, folder):
+    vocals, band = take_apart(song_path)
     mono = vocals.mean(0)
     if float(np.sqrt((mono**2).mean())) < 0.004:
         raise gr.Error("No singing was found in this song.")
@@ -172,6 +178,28 @@ def make(song_path, voice_path, folder):
     sf.write(a, mono, RATE)
     sf.write(b, voice, RATE)
     return singer.sing_as(a, b, shift), vocals, band, shift
+
+
+@gpu(duration=20)
+@torch.no_grad()
+def part(song_path):
+    return take_apart(song_path)
+
+
+def split(song):
+    """For choir practice on frostgospel.com: the singer alone and the band alone."""
+    if not song:
+        raise gr.Error("Send the song.")
+    if sf.info(song).duration > MAX_SONG + 5:
+        raise gr.Error("The song is too long. Up to 4 minutes is fine.")
+    folder, out = tempfile.mkdtemp(), []
+    for name, sound in zip(("singer", "band"), part(song)):
+        wav, mp3 = os.path.join(folder, name + ".wav"), os.path.join(folder, name + ".mp3")
+        sf.write(wav, np.clip(sound, -1, 1).T, RATE)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-b:a", "128k", mp3], check=True)
+        os.remove(wav)
+        out.append(mp3)
+    return out
 
 
 def follow(new, old, hop=2205):
@@ -226,6 +254,12 @@ with gr.Blocks(title="FrostGospel My Voice", delete_cache=(1800, 1800)) as page:
             voice = gr.Audio(label="Your voice (10 to 30 seconds)", type="filepath")
             button = gr.Button("Sing it with my voice", variant="primary")
         result = gr.Audio(label="Your song", type="filepath", interactive=False)
+    with gr.Accordion("Split a song into singer and band", open=False):
+        whole = gr.Audio(label="The song", type="filepath")
+        cut = gr.Button("Split it")
+        singer_only = gr.Audio(label="Singer", type="filepath", interactive=False)
+        band_only = gr.Audio(label="Band", type="filepath", interactive=False)
+    cut.click(split, whole, [singer_only, band_only], api_name="split", concurrency_limit=1)
     button.click(use_my_voice, [song, voice], result, api_name="use_my_voice", concurrency_limit=1)
 
 if __name__ == "__main__":

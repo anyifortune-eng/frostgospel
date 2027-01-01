@@ -13,6 +13,7 @@ import {
   Check,
   Copy,
   Download,
+  Guitar,
   Heart,
   Image as ImageIcon,
   Loader2,
@@ -20,13 +21,14 @@ import {
   Pause,
   Play,
   Projector,
-  Share2,
-  Shuffle,
   RefreshCw,
   Scissors,
+  Share2,
+  Shuffle,
   Sliders,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -47,6 +49,7 @@ interface TrackInspectorProps {
   onReusePrompt: (track: Track) => void;
   onAnotherTake?: (track: Track) => void;
   onMyVoice?: (track: Track) => void;
+  onTool?: (track: Track, tool: "chords" | "choir") => void;
   /** Keeps the song on this phone, or removes it from there. */
   kept?: boolean;
   onKeep?: (track: Track) => Promise<void>;
@@ -99,6 +102,7 @@ export function TrackInspector({
   onReusePrompt,
   onAnotherTake,
   onMyVoice,
+  onTool,
   kept = false,
   onKeep,
   onAddToService,
@@ -406,6 +410,20 @@ export function TrackInspector({
               </button>
             )}
           </div>
+          {onTool && (
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => onTool(track, "chords")} className="inline-flex items-center justify-center gap-1.5 rounded-md border border-white/[0.12] px-2 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06]">
+                <Guitar className="h-3.5 w-3.5" />
+                Chords for the band
+              </button>
+              {!track.instrumental && (track.durationSec ?? 0) <= 245 && (
+                <button type="button" onClick={() => onTool(track, "choir")} className="inline-flex items-center justify-center gap-1.5 rounded-md border border-white/[0.12] px-2 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06]">
+                  <Users className="h-3.5 w-3.5" />
+                  Choir parts
+                </button>
+              )}
+            </div>
+          )}
           <WhatsAppShare key={track.id} track={track} onToast={onToast} />
           {onMyVoice && !track.instrumental && (track.durationSec ?? 0) <= 245 && (
             <button

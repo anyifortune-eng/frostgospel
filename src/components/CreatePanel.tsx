@@ -341,7 +341,7 @@ export function CreatePanel({
     }
     if (durationExceedsFreeTier) {
       setHelperError(
-        "Songs longer than 4:00 (up to 10:00) require a Pro Weekly Pass or Admin access."
+        "Songs longer than 4:00 (up to 10:00) need Pro or Max, and the Instant engine (no singing)."
       );
       return;
     }
@@ -767,8 +767,8 @@ export function CreatePanel({
                 className="w-full py-1.5 px-3 rounded-md bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] font-semibold text-xs transition-colors"
               >
                 {errorCode === "DURATION_UPGRADE_REQUIRED"
-                  ? "Unlock 10:00 Songs · Pro Pass"
-                  : "View ₦1,000/week Pro Pass"}
+                  ? "See Pro and Max"
+                  : "See Pro and Max"}
               </button>
             )}
           </div>
@@ -1494,7 +1494,7 @@ export function CreatePanel({
                         onClick={() => setCustomSeconds(sec)}
                         title={
                           locked
-                            ? `${label} requires Pro Weekly Pass or Admin access`
+                            ? `${label} needs Pro or Max`
                             : `Set song length to ${label}`
                         }
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono tabular-nums border transition-colors ${
@@ -1557,7 +1557,7 @@ export function CreatePanel({
                 {durationExceedsFreeTier && (
                   <div className="p-2.5 rounded-md bg-amber-500/10 border border-amber-400/25 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200">
                     <span>
-                      Free songs max out at 4:00. Up to 10:00 is Pro Weekly &amp; Admin only.
+                      Free songs max out at 4:00. Instant music up to 10:00 needs Pro or Max.
                     </span>
                     <div className="flex items-center gap-2 shrink-0">
                       <button

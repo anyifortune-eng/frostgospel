@@ -3,6 +3,8 @@ import crypto from "crypto";
 import "dotenv/config";
 import express, { type NextFunction, type Request, type Response } from "express";
 import fs from "fs";
+import { mayUseSpace, protectBrowser, recentProblems, visitorIp, watchProblems } from "./server/guard.ts";
+import { applyPlan, findOrder, freePlan, INSTANT_A_DAY, isPlan, LIBRARY_ROOM, newOrder, ngnPerUsd, planNow, PLANS, planSafety, takeOrder, whyNot, type Order, type PlanState, type Tier } from "./server/plans.ts";
 import multer from "multer";
 import path from "path";
 import { GoogleGenAI, type Interactions } from "@google/genai";
@@ -13,7 +15,7 @@ import { chatMessages, keepExchange, otherChats, registerHelperChatRoutes } from
 import { readMemory, registerHelperMemoryRoutes, remember } from "./server/helperMemory.ts";
 import { lookUp } from "./server/webSearch.ts";
 import { RATING_REASONS, ratingTotals, tasteOf, type RatingReason } from "./server/ratings.ts";
-import { launchInfo, requirePaymentsOpen } from "./server/launch.ts";
+import { launchInfo, paymentsOpen, requirePaymentsOpen } from "./server/launch.ts";
 import { serveBuiltSite } from "./server/staticAssets.ts";
 import {
   loadPublicLinks,
@@ -55,6 +57,7 @@ import {
   getCachedUser,
   initStore,
   listAllUsers,
+  SONGS_PER_PART,
   loadUser,
   requestContext,
   saveGlobal,
@@ -225,12 +228,11 @@ interface AdminSettings {
   maintenanceMessage?: string;
 }
 
-interface StoredBilling {
-  plan: "free" | "pro_weekly";
+interface StoredBilling extends PlanState {
+  plan: Tier;
   isAdmin: boolean;
   creditsRemaining: number;
   nextDailyResetAt: string;
-  renewsAt: string | null;
   totalGenerated: number;
   redeemedCodes: string[];
   verifiedReferences?: string[];
@@ -312,11 +314,10 @@ function normalizeSettings(raw?: Partial<AdminSettings>): AdminSettings {
 
 function defaultBilling(settings: AdminSettings, isOwnerAdmin = false): StoredBilling {
   return {
-    plan: "free",
+    ...freePlan(),
     isAdmin: isOwnerAdmin,
     creditsRemaining: settings.dailyFreeCredits,
     nextDailyResetAt: getNextMidnightUtc(),
-    renewsAt: null,
     totalGenerated: 0,
     redeemedCodes: [],
     verifiedReferences: [],
@@ -325,8 +326,9 @@ function defaultBilling(settings: AdminSettings, isOwnerAdmin = false): StoredBi
 
 function normalizeBilling(raw: Partial<StoredBilling> | undefined, settings: AdminSettings): { billing: StoredBilling; changed: boolean } {
   let changed = false;
+  const own = planNow(raw ? { ...raw, refills: Array.isArray(raw.refills) ? [...raw.refills] : [] } : undefined);
   const b: StoredBilling = {
-    plan: raw?.plan === "pro_weekly" ? "pro_weekly" : "free",
+    ...own,
     isAdmin: typeof raw?.isAdmin === "boolean" ? raw.isAdmin : false,
     creditsRemaining:
       typeof raw?.creditsRemaining === "number" && Number.isFinite(raw.creditsRemaining)
@@ -336,7 +338,6 @@ function normalizeBilling(raw: Partial<StoredBilling> | undefined, settings: Adm
       typeof raw?.nextDailyResetAt === "string" && raw.nextDailyResetAt
         ? raw.nextDailyResetAt
         : getNextMidnightUtc(),
-    renewsAt: typeof raw?.renewsAt === "string" ? raw.renewsAt : null,
     totalGenerated:
       typeof raw?.totalGenerated === "number" && Number.isFinite(raw.totalGenerated)
         ? raw.totalGenerated
@@ -353,27 +354,14 @@ function normalizeBilling(raw: Partial<StoredBilling> | undefined, settings: Adm
     changed = true;
   }
 
-  // Daily free credit refresh at midnight UTC
+  // A plan that ended or a month that began is saved at once. Nobody is charged again by itself.
+  if (raw && (raw.plan !== own.plan || raw.songsLeft !== own.songsLeft || raw.renewsAt !== own.renewsAt)) changed = true;
+  const daily = own.plan === "free" ? settings.dailyFreeCredits : Math.max(settings.dailyFreeCredits, INSTANT_A_DAY[own.plan]);
   const resetDue = new Date(b.nextDailyResetAt).getTime();
   if (Number.isNaN(resetDue) || Date.now() >= resetDue) {
-    if (b.plan === "free" && b.creditsRemaining < settings.dailyFreeCredits) {
-      b.creditsRemaining = settings.dailyFreeCredits;
-    }
+    if (b.creditsRemaining < daily) b.creditsRemaining = daily;
     b.nextDailyResetAt = getNextMidnightUtc();
     changed = true;
-  }
-
-  // The weekly pass lasts 7 days from payment. Nobody is charged again
-  // automatically, so when the week is over the account goes back to Free.
-  if (b.plan === "pro_weekly" && b.renewsAt) {
-    const due = new Date(b.renewsAt).getTime();
-    if (!Number.isNaN(due) && Date.now() >= due) {
-      b.plan = "free";
-      b.renewsAt = null;
-      b.creditsRemaining = settings.dailyFreeCredits;
-      b.nextDailyResetAt = getNextMidnightUtc();
-      changed = true;
-    }
   }
   return { billing: b, changed };
 }
@@ -391,6 +379,9 @@ function enabledPaymentProviders(): Array<"paystack" | "flutterwave" | "monnify"
   return list;
 }
 
+/** Before paid plans open nobody can buy more room, so Free has more of it until then. Songs already saved always stay. */
+const libraryRoom = (plan: Tier): number => (plan === "free" && !paymentsOpen() ? 50 : LIBRARY_ROOM[plan]);
+
 function toPublicBilling(b: StoredBilling, settings: AdminSettings) {
   const paystackEnabled = isPaystackConfigured();
   const providers = enabledPaymentProviders();
@@ -401,8 +392,12 @@ function toPublicBilling(b: StoredBilling, settings: AdminSettings) {
     creditsRemaining: b.creditsRemaining,
     dailyFreeLimit: settings.dailyFreeCredits,
     nextDailyResetAt: b.nextDailyResetAt,
-    weeklyLimit: settings.weeklyProLimit,
-    priceNgnWeekly: settings.weeklyProPriceNgn,
+    dailyLimit: b.plan === "free" ? settings.dailyFreeCredits : INSTANT_A_DAY[b.plan],
+    songsLeft: b.songsLeft,
+    songsEach: b.songsEach,
+    libraryRoom: libraryRoom(b.plan),
+    firstBonus: !b.firstMonthlyUsed,
+    plans: Object.values(PLANS),
     renewsAt: b.renewsAt,
     totalGenerated: b.totalGenerated,
     demoMode: providers.length === 0,
@@ -912,6 +907,9 @@ function toPublicTrack(track: StoredTrack) {
 // Express App Setup
 // ============================================================================
 const app = express();
+app.disable("x-powered-by");
+app.use(protectBrowser());
+watchProblems();
 
 // FrostGospel has one home: frostgospel.com (Fortune's decision, 22 Dec 2026). The published AI Studio copy only sends people there.
 // The AI Studio preview (development mode), Render and a computer at home are not affected.
@@ -1033,7 +1031,7 @@ const MEMBER_ONLY_ROUTES: RegExp[] = [
   /^\/api\/tracks\/generate-with-voice$/,
   /^\/api\/tracks\/[a-zA-Z0-9_-]+\/(edit|cover)$/,
   /^\/api\/assistant$/,
-  /^\/api\/billing\/(activate|cancel|redeem|checkout|confirm|paystack\/initialize|paystack\/verify)$/,
+  /^\/api\/billing\/(activate|redeem|checkout|confirm|paystack\/initialize|paystack\/verify)$/,
 ];
 
 const SOFT_AI_ROUTES: RegExp[] = [
@@ -1627,7 +1625,7 @@ async function requireVerifiedAdmin(
 }
 
 async function resolveExtendedDurationAccess(req: Request, state: StudioState): Promise<boolean> {
-  if (state.billing.plan === "pro_weekly") return true;
+  if (state.billing.plan !== "free") return true;
   if (!state.billing.isAdmin) return false;
   const authHeader = req.headers.authorization || "";
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
@@ -1758,7 +1756,7 @@ async function computeAllUsersStats(state: StudioState) {
     else if (u.key.startsWith("g_")) guestUsers += 1;
     const d = u.data as Partial<StudioState>;
     if (Array.isArray(d.tracks)) allTracks.push(...(d.tracks as StoredTrack[]));
-    if (d.billing?.plan === "pro_weekly") proUsers += 1;
+    if (d.billing && planNow(d.billing).plan !== "free") proUsers += 1;
   }
   return {
     ...computeAdminStats({ ...state, tracks: allTracks }),
@@ -1767,6 +1765,26 @@ async function computeAllUsersStats(state: StudioState) {
     proUsers,
   };
 }
+
+// Money, people and problems on one page for the owner.
+app.get("/api/admin/business", async (req: Request, res: Response) => {
+  if (!(await requireVerifiedAdmin(req, res))) return;
+  const users = (await listAllUsers()).filter((u) => u.key.startsWith("u_"));
+  res.json({
+    ngnPerUsd: ngnPerUsd(),
+    plans: Object.values(PLANS).map((p) => planSafety(p, ngnPerUsd())),
+    people: users
+      .map((u) => {
+        const d = u.data as Partial<StudioState> & { email?: string; updatedAt?: string };
+        const b = planNow(d.billing ? { ...d.billing, refills: [...(d.billing.refills || [])] } : undefined);
+        return { email: d.email || "", plan: b.plan, until: b.renewsAt, songs: (d.tracks?.length || 0) + (Number((d as { trackParts?: number }).trackParts) || 0) * SONGS_PER_PART, seen: d.updatedAt || "" };
+      })
+      .sort((a, b) => b.seen.localeCompare(a.seen))
+      .slice(0, 200),
+    total: users.length,
+    problems: recentProblems(),
+  });
+});
 
 app.patch("/api/admin/settings", async (req: Request, res: Response) => {
   const admin = await requireVerifiedAdmin(req, res);
@@ -1974,8 +1992,6 @@ const ADMIN_AI_TOOLS = [
       type: "object",
       properties: {
         dailyFreeCredits: { type: "integer", description: "Daily free generations per user (0-500)." },
-        weeklyProPriceNgn: { type: "integer", description: "Pro Weekly price in Naira (e.g. 1000)." },
-        weeklyProLimit: { type: "integer", description: "Songs allowed per week on Pro (10-5000)." },
         defaultModel: { type: "string", enum: ["lyria-4", "frost-synth", "lyria-3-clip-preview"] },
         defaultFormat: { type: "string", enum: ["wav", "mp3"] },
         allowDownloads: { type: "boolean" },
@@ -2368,41 +2384,37 @@ app.get("/api/billing/status", (_req: Request, res: Response) => {
   res.json(toPublicBilling(state.billing, state.settings));
 });
 
-function applyProWeeklyUpgrade(state: StudioState, reference?: string) {
-  state.billing.plan = "pro_weekly";
-  state.billing.creditsRemaining = Math.max(
-    state.billing.creditsRemaining + state.settings.weeklyProLimit,
-    state.settings.weeklyProLimit
-  );
-  state.billing.renewsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-  if (reference) {
-    if (!Array.isArray(state.billing.verifiedReferences)) {
-      state.billing.verifiedReferences = [];
-    }
-    state.billing.verifiedReferences.push(reference);
-  }
+/** Gives the person what the order says. Returns false when this order was already counted. */
+function fulfil(state: StudioState, order: Order): boolean {
+  if (!takeOrder(order.reference)) return false;
+  Object.assign(state.billing, applyPlan(state.billing, PLANS[order.plan], order.bonusDays));
+  state.billing.creditsRemaining = Math.max(state.billing.creditsRemaining, INSTANT_A_DAY[PLANS[order.plan].tier]);
+  state.billing.verifiedReferences = [...(state.billing.verifiedReferences || []), order.reference].slice(-200);
+  return true;
+}
+const thanks = (b: StoredBilling) => `Payment confirmed. Your ${b.plan === "max" ? "Max" : "Pro"} plan runs until ${new Date(b.renewsAt || Date.now()).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" })}.`;
+
+/** The plan the person chose, or an answer that says why it cannot be bought. */
+function chosenPlan(req: Request, res: Response) {
+  const id = req.body?.plan;
+  if (!isPlan(id)) return void res.status(400).json({ error: "Choose a plan first." });
+  const why = whyNot(readState().billing, PLANS[id]);
+  if (why) return void res.status(409).json({ error: why });
+  return PLANS[id];
 }
 
-app.post("/api/billing/activate", (_req: Request, res: Response) => {
-  // Pro is only unlocked by a verified payment or a promo code.
-  // The verified owner may switch it on to test the Pro experience.
+// The owner can look at the app as Free, Pro or Max. Nobody else gets a plan without a checked payment or a promo code.
+app.post("/api/billing/activate", (req: Request, res: Response) => {
   if (!currentContext().isOwnerAdmin) {
-    res.status(402).json({
-      error: isPaystackConfigured()
-        ? "Please complete checkout to activate the Pro Weekly Pass."
-        : "Payments aren't switched on yet. Please check back soon.",
-    });
+    res.status(402).json({ error: "A plan starts after your payment is checked." });
     return;
   }
   const state = readState();
-  state.billing.plan = "pro_weekly";
-  state.billing.creditsRemaining = state.settings.weeklyProLimit;
-  state.billing.renewsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const id = req.body?.plan;
+  const keep = state.billing.firstMonthlyUsed;
+  Object.assign(state.billing, isPlan(id) ? applyPlan({ ...freePlan(), firstMonthlyUsed: keep }, PLANS[id], PLANS[id].firstBonusDays) : freePlan(), { firstMonthlyUsed: keep });
   writeState(state);
-  res.json({
-    billing: toPublicBilling(state.billing, state.settings),
-    message: `Pro Weekly Pass activated (owner test) — ${state.settings.weeklyProLimit} song credits loaded.`,
-  });
+  res.json({ billing: toPublicBilling(state.billing, state.settings), message: isPlan(id) ? `Owner test: you now see ${PLANS[id].name}.` : "Owner test: you now see Free." });
 });
 
 // Paystack Checkout Initialize (Nigerian Cards, Bank Transfer, USSD, OPay)
@@ -2423,10 +2435,11 @@ app.post("/api/billing/paystack/initialize", async (req: Request, res: Response)
   }
 
   try {
-    const state = readState();
-    const amountNgn = state.settings.weeklyProPriceNgn;
+    const plan = chosenPlan(req, res);
+    if (!plan) return;
+    const order = await newOrder(plan, readState().billing, "paystack");
+    const { amountNgn, reference } = order;
     const amountKobo = Math.round(amountNgn * 100);
-    const reference = `fg_${Date.now()}_${crypto.randomBytes(6).toString("hex")}`;
 
     const paystackRes = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
@@ -2441,9 +2454,8 @@ app.post("/api/billing/paystack/initialize", async (req: Request, res: Response)
         reference,
         channels: ["card", "bank", "ussd", "bank_transfer"],
         metadata: {
-          plan: "pro_weekly",
+          plan: plan.id,
           app: "FrostGospel",
-          weeklyLimit: state.settings.weeklyProLimit,
           userKey: currentContext().userKey,
         },
       }),
@@ -2495,12 +2507,14 @@ app.post("/api/billing/paystack/verify", async (req: Request, res: Response) => 
   }
 
   try {
-    const stateCheck = readState();
-    if (stateCheck.billing.verifiedReferences?.includes(reference)) {
-      res.json({
-        billing: toPublicBilling(stateCheck.billing, stateCheck.settings),
-        message: "This payment was already verified and your Pro Weekly Pass is active.",
-      });
+    const order = await findOrder(reference);
+    if (!order || order.userKey !== currentContext().userKey) {
+      res.status(403).json({ error: "This payment belongs to a different FrostGospel account. Sign in with the account you paid from." });
+      return;
+    }
+    if (order.paidAt) {
+      const st = readState();
+      res.json({ billing: toPublicBilling(st.billing, st.settings), message: "This payment was already counted." });
       return;
     }
 
@@ -2531,7 +2545,7 @@ app.post("/api/billing/paystack/verify", async (req: Request, res: Response) => 
     }
 
     const tx = payload.data;
-    const expectedKobo = Math.round(stateCheck.settings.weeklyProPriceNgn * 100);
+    const expectedKobo = Math.round(order.amountNgn * 100);
     if (tx.status !== "success") {
       res.status(402).json({
         error: `Payment is not completed yet (status: ${tx.status || "pending"}).`,
@@ -2540,26 +2554,14 @@ app.post("/api/billing/paystack/verify", async (req: Request, res: Response) => 
     }
     if (tx.currency !== "NGN" || typeof tx.amount !== "number" || tx.amount < expectedKobo) {
       res.status(400).json({
-        error: "Verified payment amount or currency does not match the Pro Weekly Pass.",
+        error: "The amount paid does not match the plan you chose. Please write to us and we will put it right.",
       });
       return;
     }
 
-    const paidFor = paystackUserKey(tx.metadata);
-    if (paidFor && paidFor !== currentContext().userKey) {
-      res.status(403).json({ error: "This payment belongs to a different FrostGospel account." });
-      return;
-    }
     const state = readState();
-    if (!state.billing.verifiedReferences?.includes(reference)) {
-      applyProWeeklyUpgrade(state, reference);
-      writeState(state);
-    }
-
-    res.json({
-      billing: toPublicBilling(state.billing, state.settings),
-      message: `Payment verified! Pro Weekly Pass active with ${state.settings.weeklyProLimit} credits.`,
-    });
+    if (fulfil(state, order)) writeState(state);
+    res.json({ billing: toPublicBilling(state.billing, state.settings), message: thanks(state.billing) });
   } catch (err) {
     res.status(502).json({
       error: err instanceof Error ? err.message : "Payment verification failed.",
@@ -2600,54 +2602,27 @@ app.post("/api/billing/paystack/webhook", async (req: Request & { rawBody?: Buff
     };
   };
 
-  const userKey = paystackUserKey(event?.data?.metadata);
-  if (
-    event?.event === "charge.success" &&
-    event.data?.reference &&
-    event.data.status === "success" &&
-    userKey &&
-    userKey.startsWith("u_")
-  ) {
-    const ref = event.data.reference;
-    const data = event.data;
-    await loadUser(userKey);
-    const payerCtx: RequestContext = {
-      userKey,
-      uid: userKey.slice(2),
-      email: "",
-      emailVerified: true,
-      isGuest: false,
-      isOwnerAdmin: false,
-    };
-    requestContext.run(payerCtx, () => {
-      const state = readState();
-      const expectedKobo = Math.round(state.settings.weeklyProPriceNgn * 100);
-      if (
-        data.currency === "NGN" &&
-        typeof data.amount === "number" &&
-        data.amount >= expectedKobo &&
-        !state.billing.verifiedReferences?.includes(ref)
-      ) {
-        applyProWeeklyUpgrade(state, ref);
-        writeState(state);
-      }
-    });
+  const data = event?.data;
+  const order = event?.event === "charge.success" && data?.status === "success" && data.reference ? await findOrder(data.reference).catch(() => null) : null;
+  try {
+    if (order && data?.currency === "NGN" && typeof data.amount === "number" && data.amount >= Math.round(order.amountNgn * 100)) await giveTo(order);
+  } catch (err) {
+    // Any answer but 200 makes Paystack send the message again later.
+    console.error("A Paystack payment could not be counted yet:", err instanceof Error ? err.message : err);
+    return void res.sendStatus(500);
   }
 
   res.sendStatus(200);
 });
 
-function paystackUserKey(metadata: unknown): string {
-  let m = metadata;
-  if (typeof m === "string") {
-    try {
-      m = JSON.parse(m);
-    } catch {
-      return "";
-    }
-  }
-  const key = (m as { userKey?: unknown } | null)?.userKey;
-  return typeof key === "string" && /^[gu]_[a-zA-Z0-9_-]{1,128}$/.test(key) ? key : "";
+/** Gives a checked order to its buyer when the buyer is not the one calling (a message from the payment company). */
+async function giveTo(order: Order): Promise<void> {
+  if (!order.userKey.startsWith("u_")) return;
+  await loadUser(order.userKey);
+  requestContext.run({ userKey: order.userKey, uid: order.userKey.slice(2), email: "", emailVerified: true, isGuest: false, isOwnerAdmin: false }, () => {
+    const state = readState();
+    if (fulfil(state, order)) writeState(state);
+  });
 }
 
 // ============================================================================
@@ -2680,9 +2655,9 @@ app.post("/api/billing/checkout", async (req: Request, res: Response) => {
     res.status(400).json({ error: "Enter a valid email address for your payment receipt." });
     return;
   }
-  const state = readState();
-  const amountNgn = state.settings.weeklyProPriceNgn;
-  const reference = makeReference(ctx.userKey);
+  const plan = chosenPlan(req, res);
+  if (!plan) return;
+  const { amountNgn, reference } = await newOrder(plan, readState().billing, provider, makeReference(ctx.userKey));
   const redirectUrl = `${publicOrigin(req)}/?pay=${provider}&ref=${encodeURIComponent(reference)}`;
   try {
     const params = { reference, amountNgn, email, name: "", redirectUrl };
@@ -2702,15 +2677,6 @@ app.post("/api/billing/checkout", async (req: Request, res: Response) => {
   }
 });
 
-function applyVerifiedPayment(userKey: string, reference: string): { already: boolean } {
-  const state = readState();
-  if (state.billing.verifiedReferences?.includes(reference)) return { already: true };
-  applyProWeeklyUpgrade(state, reference);
-  writeState(state);
-  void userKey;
-  return { already: false };
-}
-
 app.post("/api/billing/confirm", async (req: Request, res: Response) => {
   const provider = parseProvider(req.body?.provider);
   const reference = typeof req.body?.reference === "string" ? req.body.reference.trim() : "";
@@ -2723,62 +2689,37 @@ app.post("/api/billing/confirm", async (req: Request, res: Response) => {
     res.status(403).json({ error: "This payment belongs to a different FrostGospel account. Sign in with the account you paid from." });
     return;
   }
-  const state = readState();
-  if (state.billing.verifiedReferences?.includes(reference)) {
-    res.json({
-      billing: toPublicBilling(state.billing, state.settings),
-      message: "This payment was already confirmed. Your Pro Weekly Pass is active.",
-    });
+  const order = await findOrder(reference);
+  if (!order) {
+    res.status(404).json({ error: "This payment was not found. Please write to us with your receipt." });
+    return;
+  }
+  if (order.paidAt) {
+    const st = readState();
+    res.json({ billing: toPublicBilling(st.billing, st.settings), message: "This payment was already counted." });
     return;
   }
   try {
-    const expected = state.settings.weeklyProPriceNgn;
-    const result =
-      provider === "flutterwave"
-        ? await flutterwaveVerify(reference, expected)
-        : provider === "opay"
-        ? await opayVerify(reference, expected)
-        : await monnifyVerify(reference, expected);
+    const result = await checkWith(provider, reference, order.amountNgn);
     if (!result.ok) {
       res.status(402).json({ error: result.message });
       return;
     }
-    applyVerifiedPayment(ctx.userKey, reference);
-    const fresh = readState();
-    res.json({
-      billing: toPublicBilling(fresh.billing, fresh.settings),
-      message: `Payment confirmed! Pro Weekly Pass active with ${fresh.settings.weeklyProLimit} credits.`,
-    });
+    const state = readState();
+    if (fulfil(state, order)) writeState(state);
+    res.json({ billing: toPublicBilling(state.billing, state.settings), message: thanks(state.billing) });
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : "Could not check the payment." });
   }
 });
 
+const checkWith = (provider: Provider, reference: string, ngn: number) =>
+  provider === "flutterwave" ? flutterwaveVerify(reference, ngn) : provider === "opay" ? opayVerify(reference, ngn) : monnifyVerify(reference, ngn);
+
 /** Webhooks: the provider tells us about a payment; we re-check it with the provider before trusting it. */
 async function handleProviderWebhook(provider: Provider, reference: string) {
-  const userKey = userKeyFromReference(reference);
-  if (!userKey) return;
-  await loadUser(userKey);
-  const payerCtx: RequestContext = {
-    userKey,
-    uid: userKey.slice(2),
-    email: "",
-    emailVerified: true,
-    isGuest: false,
-    isOwnerAdmin: false,
-  };
-  await requestContext.run(payerCtx, async () => {
-    const state = readState();
-    if (state.billing.verifiedReferences?.includes(reference)) return;
-    const expected = state.settings.weeklyProPriceNgn;
-    const result =
-      provider === "flutterwave"
-        ? await flutterwaveVerify(reference, expected)
-        : provider === "opay"
-        ? await opayVerify(reference, expected)
-        : await monnifyVerify(reference, expected);
-    if (result.ok) applyVerifiedPayment(userKey, reference);
-  });
+  const order = userKeyFromReference(reference) ? await findOrder(reference) : null;
+  if (order && !order.paidAt && (await checkWith(provider, reference, order.amountNgn)).ok) await giveTo(order);
 }
 
 app.post("/api/billing/flutterwave/webhook", (req: Request, res: Response) => {
@@ -2814,17 +2755,6 @@ app.post("/api/billing/opay/webhook", (req: Request, res: Response) => {
   if (reference && isOpayConfigured()) void handleProviderWebhook("opay", reference).catch(() => {});
 });
 
-app.post("/api/billing/cancel", (_req: Request, res: Response) => {
-  const state = readState();
-  state.billing.plan = "free";
-  state.billing.renewsAt = null;
-  writeState(state);
-  res.json({
-    billing: toPublicBilling(state.billing, state.settings),
-    message: "Plan returned to Free tier (refreshes daily).",
-  });
-});
-
 app.post("/api/billing/redeem", (req: Request, res: Response) => {
   const state = readState();
   if (!state.settings.allowPromoCodes) {
@@ -2849,8 +2779,8 @@ app.post("/api/billing/redeem", (req: Request, res: Response) => {
   state.billing.redeemedCodes.push(code);
   state.billing.creditsRemaining += perk.credits;
   if (perk.grantWeeklyPro) {
-    state.billing.plan = "pro_weekly";
-    state.billing.renewsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    // A gift week has Pro's room and instant music, but no paid singing: that costs real money for each song.
+    if (state.billing.plan !== "max") Object.assign(state.billing, applyPlan(state.billing, { ...PLANS.pro_week, songs: 0 }, 0));
   }
   writeState(state);
   res.json({
@@ -2888,7 +2818,7 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
     if (!stateCheck.billing.isAdmin && stateCheck.billing.creditsRemaining <= 0) {
       sendEvent("error", {
         code: "CREDITS_EXHAUSTED",
-        message: `You've used today's ${stateCheck.settings.dailyFreeCredits} free generations. Credits refresh daily at midnight UTC, or upgrade for ₦${stateCheck.settings.weeklyProPriceNgn.toLocaleString()}/week.`,
+        message: `You've used today's ${stateCheck.settings.dailyFreeCredits} free generations. Credits refresh daily at midnight UTC, or use the free singer, which needs no credits.`,
       });
       res.end();
       return;
@@ -2946,7 +2876,7 @@ app.post("/api/tracks/generate-stream", async (req: Request, res: Response) => {
         sendEvent("error", {
           code: "DURATION_UPGRADE_REQUIRED",
           message:
-            "Songs longer than 4:00 (up to 10:00) are available for Pro Weekly Pass members and Admin only.",
+            "Songs longer than 4:00 (up to 10:00) need Pro or Max.",
         });
         res.end();
         return;
@@ -4226,9 +4156,19 @@ function keepCoverFile(buffer?: Buffer): string | null {
   return `/api/covers/${filename}`;
 }
 
+/** Runs before the file is read, so a refused upload costs no memory and no storage. */
+function roomFirst(req: Request, res: Response, next: NextFunction) {
+  const ctx = (req as Request & { fgCtx?: RequestContext }).fgCtx || currentContext();
+  const state = readState();
+  const no = mayUseSpace(ctx, state.tracks.length, libraryRoom(state.billing.plan), visitorIp(req));
+  if (no) return void res.status(no.status).json({ code: no.code, error: no.error });
+  next();
+}
+
 // Save a song sung by the free singer (made from the person's browser, see src/lib/freeSinger.ts)
 app.post(
   "/api/tracks/save-generated",
+  roomFirst,
   audioUpload.fields([{ name: "audio", maxCount: 1 }, { name: "cover", maxCount: 1 }]),
   keepContext,
   (req: Request, res: Response) => {
@@ -4312,6 +4252,7 @@ app.post("/api/tracks/:id/cover-file", imageUpload.single("cover"), keepContext,
 // Save a rendered Multitrack Studio WAV mixdown directly into FrostGospel Library
 app.post(
   "/api/studio/save-mix",
+  roomFirst,
   audioUpload.single("audio"),
   keepContext,
   (req: Request, res: Response) => {
@@ -4431,7 +4372,7 @@ app.post("/api/tracks/generate", async (req: Request, res: Response) => {
         res.status(403).json({
           code: "DURATION_UPGRADE_REQUIRED",
           error:
-            "Songs longer than 4:00 (up to 10:00) are available for Pro Weekly Pass members and Admin only.",
+            "Songs longer than 4:00 (up to 10:00) need Pro or Max.",
         });
         return;
       }
@@ -4759,7 +4700,7 @@ app.post(
         if (!canExtend) {
           res.status(403).json({
             code: "DURATION_UPGRADE_REQUIRED",
-            error: "Songs longer than 4:00 (up to 10:00) are available for Pro Weekly Pass members and Admin only.",
+            error: "Songs longer than 4:00 (up to 10:00) need Pro or Max.",
           });
           return;
         }

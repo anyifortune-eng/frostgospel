@@ -30,9 +30,9 @@
     "test:tune": "tsx src/lib/pitchCorrect.test.ts",
     "test:studio": "tsx src/lib/studioTools.test.ts",
     "test:harmony": "tsx src/lib/harmony.test.ts",
-    "test:chords": "tsx src/lib/smartChords.test.ts",
+    "test:chords": "tsx src/lib/smartChords.test.ts && tsx src/lib/choirTools.test.ts",
     "test:ai": "tsx server/ai.test.ts",
-    "test:store": "tsx server/store.test.ts",
+    "test:store": "tsx server/store.test.ts && tsx server/plans.test.ts",
     "test:all": "npm run test:social && npm run test:personas && npm run test:master && npm run test:launch && npm run test:lyricvideo && npm run test:sounds && npm run test:voice && npm run test:keys && npm run test:sample && npm run test:midi && npm run test:tune && npm run test:studio && npm run test:harmony && npm run test:chords && npm run test:ai && npm run test:store && npm run test:newtools && npm run test:lyria && npm run test:free && npm run test:claude && npm run test:links && npm run test:media && npm run test:static && npm run test:teach",
     "test:teach": "tsx server/teachAi.test.ts && tsx server/helperChats.test.ts && tsx server/helperBrain.test.ts",
     "test:static": "tsx server/staticAssets.test.ts"

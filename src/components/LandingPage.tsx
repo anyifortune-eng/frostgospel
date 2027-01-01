@@ -25,7 +25,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "How long can a song be?",
-    a: "Up to 4 minutes on a free account. Pro Weekly, which opens on 2 February 2027, goes up to 10 minutes.",
+    a: "Up to 4 minutes for a song with singing.",
   },
   {
     q: "Can I sing on my own songs?",
@@ -358,7 +358,7 @@ export function LandingPage({
               Bring one voice. Leave with a choir.
             </h1>
             <p className="mt-5 max-w-[30rem] text-lg leading-snug text-white sm:text-xl">
-              The gospel music studio in your browser. Free for everyone until 2 February 2027.
+              The gospel music studio in your browser. Free to use.
             </p>
             <button type="button" onClick={handlePrimaryEntry} className="fg-btn mt-7">
               {startLabel}
@@ -433,15 +433,15 @@ export function LandingPage({
         <section id="price" className="fg-price">
           <img src="/landing/worship.webp" width={1500} height={1001} loading="lazy" alt="" />
           <div className="fg-wrap relative w-full pb-12 pt-72 lg:pb-16">
-            <h2 className="fg-poster text-[clamp(2.8rem,7vw,6.5rem)] leading-[0.95] text-white">Free for everyone until 2 February</h2>
+            <h2 className="fg-poster text-[clamp(2.8rem,7vw,6.5rem)] leading-[0.95] text-white">Free to use</h2>
             <div className="mt-7 grid max-w-[58rem] gap-x-14 gap-y-6 text-lg leading-snug text-white md:grid-cols-2">
               <p>
                 <strong className="block text-xl">Free, now and later</strong>
-                3 AI songs a day, each up to 4 minutes. The full Studio, your library, and downloads.
+                About 2 sung songs a day, or 4 to 5 with a free Hugging Face account. The full Studio, church tools, and downloads.
               </p>
               <p>
-                <strong className="block text-xl">Pro Weekly, from 2 February 2027</strong>
-                More songs every week, each up to 10 minutes.
+                <strong className="block text-xl">Pro and Max, later</strong>
+                More sung songs every month, from ₦4,500. They open after we have tested them, and the free plan stays.
               </p>
             </div>
             <button type="button" onClick={handlePrimaryEntry} className="fg-btn mt-8">

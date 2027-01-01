@@ -1,5 +1,7 @@
 # ROADMAP.md: new features plan (researched 31 Dec 2026)
 
+**Approved by the owner on 1 Jan 2027 (16:54):** security fixes first; chords and choir trainer; one song per request with Another take; Pro 1,500 / 4,500 / 49,500 naira with 20 songs a month; Max 2,200 / 6,500 / 71,500 with 30 songs a month (13 months for a year); test paid singing at about 9 dollars a month (ASK HIM before any payment); payments open only after that test, even if it is later than 2 February. He also said prices must never make him lose money. Not decided yet: new menu layout, updates page, cloud projects.
+
 Made from three research passes (rivals, Nigerian church needs, free technology). Nothing here is built yet. Every item is free to run. Items marked (unverified) were not confirmed from a primary page; check before building. The build rules are in `AGENTS.md`; the live log is `PROGRESS.md`.
 
 ## 1. Fix first (the free limits that break as people arrive)

@@ -5,7 +5,7 @@ import fs from "node:fs";
 
 export const PAGES = ["create", "studio", "explore", "library", "community", "workspaces", "teach", "donate", "credits", "connect", "service"] as const;
 export const ENGINES = ["free_singer", "instant", "lyria"] as const;
-const SONG_ACTIONS = ["open_song", "play_song", "make_cover", "reuse_song", "open_in_studio", "download_song", "share_song", "unshare_song", "delete_song"] as const;
+const SONG_ACTIONS = ["open_song", "play_song", "make_cover", "reuse_song", "open_in_studio", "show_chords", "choir_parts", "download_song", "share_song", "unshare_song", "delete_song"] as const;
 export type HelperAction =
   | { type: "open_page"; page: (typeof PAGES)[number] }
   | { type: "fill_song"; idea?: string; title?: string; style?: string; lyrics?: string; exclude?: string; singer?: "auto" | "female" | "male" | "choir"; instrumental?: boolean; seconds?: number; engine?: (typeof ENGINES)[number] }
@@ -140,6 +140,7 @@ export function helperInstruction(): string {
     "- make_song starts making the song in the Create boxes. Use it only when the person asks to make, generate or sing it. When they ask for a new song to be made, send fill_song and then make_song. In your reply say in one sentence what the song will be about; do not write its words there.",
     "- To make a new version of a finished song (slower, another singer, another language), send reuse_song, then fill_song with only what changes, then make_song.",
     "- open_song, play_song, make_cover, open_in_studio, download_song, rename_song (title), like_song and pin_song (on true or false), move_song (workspaceId) work on one song from the person's list, by its id. If two songs could be meant, ask which one.",
+    "- show_chords opens the chord chart of one song for the church band, choir_parts opens its soprano, alto, tenor and bass parts for choir practice (both by songId).",
     "- share_song puts a song in the public Community, unshare_song makes it private again, delete_song deletes it. For share_song and delete_song the app shows the person a button first, so say 'press the button below to confirm', never that it is done.",
     "- player pauses, resumes or skips the song that is playing. create_workspace makes a folder (name).",
     "- studio_do opens the Studio and gives its producer one clear instruction in English about speed, key, drums, loops or the mix, such as 'Set 96 BPM in G, add a gospel drum beat and an organ pad'.",

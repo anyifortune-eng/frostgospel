@@ -1,5 +1,5 @@
 /**
- * Flutterwave and Monnify checkout for the Pro Weekly Pass.
+ * Flutterwave and Monnify checkout for Pro and Max.
  *
  * Both work the same way:
  *  1. the server asks the provider for a checkout link,
@@ -8,7 +8,7 @@
  *     provider directly whether the payment really succeeded before adding credits.
  *
  * Each payment reference contains the payer's account id, so a payment can only
- * ever unlock Pro for the account that started it. Secret keys stay on the server.
+ * ever unlock a plan for the account that started it. Secret keys stay on the server.
  */
 import crypto from "crypto";
 
@@ -76,8 +76,8 @@ export async function flutterwaveCheckout(p: {
       redirect_url: p.redirectUrl,
       payment_options: "card,banktransfer,ussd,account",
       customer: { email: p.email, name: p.name || p.email.split("@")[0] },
-      customizations: { title: "FrostGospel Pro Weekly Pass" },
-      meta: { app: "FrostGospel", plan: "pro_weekly" },
+      customizations: { title: "FrostGospel plan" },
+      meta: { app: "FrostGospel" },
     }),
     signal: AbortSignal.timeout(30_000),
   });
@@ -117,7 +117,7 @@ export async function flutterwaveVerify(reference: string, expectedNgn: number):
   }
   const amount = Number(tx.amount) || 0;
   if (tx.currency !== "NGN" || amount < expectedNgn) {
-    return { ok: false, reference, amountNgn: amount, message: "The amount paid does not match the Pro Weekly Pass." };
+    return { ok: false, reference, amountNgn: amount, message: "The amount paid does not match the plan you chose." };
   }
   return { ok: true, reference, amountNgn: amount, message: "Payment verified." };
 }
@@ -184,7 +184,7 @@ export async function monnifyCheckout(p: {
       customerName: p.name || p.email.split("@")[0],
       customerEmail: p.email,
       paymentReference: p.reference,
-      paymentDescription: "FrostGospel Pro Weekly Pass",
+      paymentDescription: "FrostGospel plan",
       currencyCode: "NGN",
       contractCode: process.env.MONNIFY_CONTRACT_CODE?.trim(),
       redirectUrl: p.redirectUrl,
@@ -238,7 +238,7 @@ export async function monnifyVerify(reference: string, expectedNgn: number): Pro
   const amount = Number(tx.amountPaid) || 0;
   const currency = tx.currencyCode || tx.currency || "NGN";
   if (currency !== "NGN" || amount < expectedNgn) {
-    return { ok: false, reference, amountNgn: amount, message: "The amount paid does not match the Pro Weekly Pass." };
+    return { ok: false, reference, amountNgn: amount, message: "The amount paid does not match the plan you chose." };
   }
   return { ok: true, reference, amountNgn: amount, message: "Payment verified." };
 }
@@ -286,7 +286,7 @@ export async function opayCheckout(p: {
       callbackUrl: p.callbackUrl,
       expireAt: 30,
       userInfo: { userEmail: p.email, userName: p.name || p.email.split("@")[0] },
-      product: { name: "FrostGospel Pro Weekly Pass", description: "7 days of Pro song credits" },
+      product: { name: "FrostGospel plan", description: "FrostGospel plan" },
     }),
     signal: AbortSignal.timeout(30_000),
   });
@@ -334,7 +334,7 @@ export async function opayVerify(reference: string, expectedNgn: number): Promis
   }
   const amountNgn = (Number(tx.amount?.total) || 0) / 100;
   if ((tx.amount?.currency || "NGN") !== "NGN" || amountNgn < expectedNgn) {
-    return { ok: false, reference, amountNgn, message: "The amount paid does not match the Pro Weekly Pass." };
+    return { ok: false, reference, amountNgn, message: "The amount paid does not match the plan you chose." };
   }
   return { ok: true, reference, amountNgn, message: "Payment verified." };
 }

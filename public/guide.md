@@ -4,7 +4,7 @@ How to use every part of FrostGospel, for people and for AI assistants. Site: ht
 
 ## What it is
 
-FrostGospel is a gospel music studio that runs in a web browser on a phone or computer. You can make songs from words, record and mix your own voice, build choir harmonies, master a song, and share it. It is free until 2 February 2027. Payments are switched off until then.
+FrostGospel is a gospel music studio that runs in a web browser on a phone or computer. You can make songs from words, record and mix your own voice, build choir harmonies, master a song, and share it. It is free to use. Payments are switched off until the paid plans are tested. The planned prices are under Plans.
 
 ## If you are an AI helping someone
 
@@ -64,6 +64,7 @@ Press **Ask the AI helper** on a computer or **Ask AI** on a phone. Sign-in is n
 - write a song, fill in the Create page and start making it: "Write a highlife praise song about answered prayer and make it"
 - change a song: "Make my newest song slower, with a woman singing"
 - play, pause, skip, open, download, rename, like, pin or move a song, or draw a new cover for it
+- open the chords or the choir parts of a song: "Show me the chords of my newest song"
 - open a song in the Studio, or tell the Studio what to set up: "96 BPM worship beat in G with organ"
 - make a workspace, or open any page
 
@@ -176,6 +177,39 @@ The other choices: **Take my idea** makes a song from your tune with an AI singe
 - **Song data** in the side menu: **Auto** plays a smaller version on mobile data and full quality on Wi-Fi. Downloads are always full quality.
 
 Open **Library** and tap a song. Three buttons matter most: **Share**, **Download** and **Open in Multitrack Studio**.
+
+### Chords for the band
+
+Open a song and press **Chords for the band**. FrostGospel listens to the song on your device and writes the chords over the words.
+
+- The minus and plus buttons change the key for your band. The song itself still plays in its own key.
+- **1 4 5** shows the chords as numbers.
+- Press Play: the big chord at the bottom is the one sounding now, and the next one stands beside it.
+- **Send** shares the chords on WhatsApp. The copy button copies them.
+
+It is done by ear, so play through the chords once before the service. One or two can be wrong.
+
+### Choir parts
+
+Open a song with singing and press **Choir parts**. The first time takes about a minute and uses a little of your free singing time. After that the song opens quickly.
+
+1. Choose **Soprano**, **Alto**, **Tenor** or **Bass**. The tonic sol-fa of that part stands under the words (d r m f s l t).
+2. **Learn my part** makes your part loud. **I sing it** takes your part out, so you sing it with the others. **All four** is the whole choir. **Band only** has no voices.
+3. **Speed** slows it down. **Repeat** plays one part of the song again and again. **Helping tone** plays the notes of your part softly.
+4. **Make MP3**, then **Send it**, shares what you hear with your choir on WhatsApp.
+
+FrostGospel writes the parts from the tune and the chords. Your choir master can still change a note.
+
+## Plans
+
+Nobody can pay yet. Pro and Max open after their singing has been tested. These are the planned prices:
+
+| | 1 week | 1 month | 13 months | Sung songs |
+|---|---|---|---|---|
+| **Pro** | ₦1,500 | ₦4,500 | ₦49,500 | 6 a week or 20 a month |
+| **Max** | ₦2,200 | ₦6,500 | ₦71,500 | 8 a week or 30 a month |
+
+The first monthly purchase gets extra days: 7 on Pro, 14 on Max. Extra days add time, not songs. You pay once and it never renews by itself. Guests can keep 3 songs, then sign-in is needed. A free account has room for 50 songs for now, and 20 after paid plans open. Songs already saved stay.
 
 ### Lyrics & Style
 

@@ -1,8 +1,8 @@
-import { Check, CreditCard, ExternalLink, Loader2, ShieldCheck, Ticket, X } from "lucide-react";
-import { useState } from "react";
+import { Check, CreditCard, ExternalLink, Loader2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { readJsonResponse } from "../lib/safeJson";
 import { clearPendingPayment, rememberPendingPayment } from "../lib/pendingPayment";
-import type { BillingStatus } from "../types";
+import type { BillingStatus, PlanId, PlanOffer } from "../types";
 
 interface BillingModalProps {
   billing: BillingStatus;
@@ -10,8 +10,8 @@ interface BillingModalProps {
   allowPromoCodes?: boolean;
   onClose: () => void;
   onBillingChange: (billing: BillingStatus) => void;
-  onActivatePro: () => Promise<string>;
-  onCancelPro: () => Promise<string>;
+  /** Owner only: look at the app as this plan. Null is Free. */
+  onTryPlan: (plan: PlanId | null) => Promise<string>;
   onRedeemCode: (code: string) => Promise<string>;
 }
 
@@ -69,33 +69,38 @@ function formatResetCountdown(iso: string): string {
   return `${hours}h ${mins}m`;
 }
 
-export function BillingModal({
-  billing,
-  defaultEmail = "",
-  allowPromoCodes = true,
-  onClose,
-  onBillingChange,
-  onActivatePro,
-  onCancelPro,
-  onRedeemCode,
-}: BillingModalProps) {
+const PERIODS = [
+  { key: "week", name: "1 week" },
+  { key: "month", name: "1 month" },
+  { key: "year", name: "13 months" },
+] as const;
+const naira = (n: number) => `₦${n.toLocaleString("en-NG")}`;
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+/** Free, Pro and Max on one page. Before paid plans open it shows the prices and takes no money. */
+export function BillingModal({ billing, defaultEmail = "", allowPromoCodes = true, onClose, onBillingChange, onTryPlan, onRedeemCode }: BillingModalProps) {
+  const plans = billing.plans || [];
+  const [period, setPeriod] = useState<(typeof PERIODS)[number]["key"]>("month");
+  const [tier, setTier] = useState<"pro" | "max">("pro");
   const [promoCode, setPromoCode] = useState("");
   const [payerEmail, setPayerEmail] = useState(defaultEmail);
   const [pendingTx, setPendingTx] = useState<{ reference: string; authorizationUrl: string } | null>(null);
-  const [pendingOther, setPendingOther] = useState<{
-    provider: "flutterwave" | "monnify" | "opay";
-    reference: string;
-    checkoutUrl: string;
-  } | null>(null);
-  const providers = billing.providers ?? (billing.paystackEnabled ? ["paystack" as const] : []);
+  const [pendingOther, setPendingOther] = useState<{ provider: "flutterwave" | "monnify" | "opay"; reference: string; checkoutUrl: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const box = useRef<HTMLDivElement | null>(null);
+  useEffect(() => box.current?.focus(), []);
 
-  const isPro = billing.plan === "pro_weekly";
-  const maxForBar = isPro ? billing.weeklyLimit : billing.dailyFreeLimit;
-  const pct = billing.isUnlimited
-    ? 100
-    : Math.min(100, Math.round((billing.creditsRemaining / Math.max(1, maxForBar)) * 100));
+  const providers = billing.providers ?? [];
+  const open = billing.paymentsOpen !== false;
+  const offer = (t: "pro" | "max") => plans.find((p) => p.id === `${t}_${period}`);
+  const chosen = (offer(tier) || { id: "pro_month", name: "", priceNgn: 0 }) as PlanOffer;
+  const choose = (fn: () => void) => {
+    setPendingTx(null);
+    setPendingOther(null);
+    setFeedback(null);
+    fn();
+  };
 
   const verifyPaystackReference = async (reference: string) => {
     setBusy(true);
@@ -110,7 +115,7 @@ export function BillingModal({
       if (!res.ok) throw new Error(data.error || "Payment verification failed.");
       if (data.billing) onBillingChange(data.billing);
       setPendingTx(null);
-      setFeedback({ type: "ok", text: data.message || "Payment verified. Pro Weekly Pass active." });
+      setFeedback({ type: "ok", text: data.message || "Payment confirmed." });
     } catch (err) {
       setFeedback({
         type: "err",
@@ -135,7 +140,7 @@ export function BillingModal({
       const res = await fetch("/api/billing/paystack/initialize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: cleanEmail }),
+        body: JSON.stringify({ email: cleanEmail, plan: chosen.id }),
       });
       const data = await readJsonResponse<{
         error?: string;
@@ -208,7 +213,7 @@ export function BillingModal({
       if (data.billing) onBillingChange(data.billing);
       setPendingOther(null);
       clearPendingPayment();
-      setFeedback({ type: "ok", text: data.message || "Payment confirmed. Pro Weekly Pass active." });
+      setFeedback({ type: "ok", text: data.message || "Payment confirmed." });
     } catch (err) {
       setFeedback({
         type: "err",
@@ -232,7 +237,7 @@ export function BillingModal({
       const res = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider, email: cleanEmail }),
+        body: JSON.stringify({ provider, email: cleanEmail, plan: chosen.id }),
       });
       const data = await readJsonResponse<{ error?: string; checkoutUrl?: string; reference?: string }>(res);
       if (!res.ok || !data.checkoutUrl || !data.reference) {
@@ -251,369 +256,144 @@ export function BillingModal({
     }
   };
 
-  const handleActivate = async () => {
+  const run = async (work: () => Promise<string>) => {
     setBusy(true);
     setFeedback(null);
     try {
-      const msg = await onActivatePro();
-      setFeedback({ type: "ok", text: msg });
+      setFeedback({ type: "ok", text: await work() });
     } catch (err) {
-      setFeedback({ type: "err", text: err instanceof Error ? err.message : "Could not activate." });
+      setFeedback({ type: "err", text: err instanceof Error ? err.message : "That did not work. Please try again." });
     } finally {
       setBusy(false);
     }
   };
 
-  const handleCancel = async () => {
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const msg = await onCancelPro();
-      setFeedback({ type: "ok", text: msg });
-    } catch (err) {
-      setFeedback({ type: "err", text: err instanceof Error ? err.message : "Could not cancel." });
-    } finally {
-      setBusy(false);
-    }
+  const card = (t: "pro" | "max") => {
+    const p = offer(t);
+    if (!p) return null;
+    const bonus = billing.firstBonus && p.firstBonusDays;
+    return (
+      <button
+        key={t}
+        type="button"
+        aria-pressed={tier === t}
+        onClick={() => choose(() => setTier(t))}
+        className={`rounded-xl border p-4 text-left ${tier === t ? "border-[#7DD3FC] bg-[#131C28]" : "border-white/[0.12] bg-[#12161F] hover:border-white/30"}`}
+      >
+        <span className="block font-display text-base font-semibold text-white">{t === "pro" ? "Pro" : "Max"}</span>
+        <span className="mt-1 block text-2xl font-semibold text-white">{naira(p.priceNgn)}</span>
+        <span className="block text-xs text-slate-300">for {PERIODS.find((x) => x.key === period)!.name}</span>
+        {bonus ? <span className="mt-2 block text-xs font-medium text-[#FBBF24]">First monthly purchase: {bonus} extra days</span> : null}
+        <span className="mt-3 block space-y-1 text-xs leading-relaxed text-slate-200">
+          <span className="block">{p.songs} sung songs a {period === "week" ? "week" : "month"}</span>
+          <span className="block">Keep {t === "pro" ? 200 : 500} songs in your Library</span>
+          <span className="block">{t === "pro" ? 20 : 40} instant songs a day, up to 10 minutes each</span>
+        </span>
+      </button>
+    );
   };
 
-  const handleRedeem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!promoCode.trim()) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const msg = await onRedeemCode(promoCode.trim());
-      setFeedback({ type: "ok", text: msg });
-      setPromoCode("");
-    } catch (err) {
-      setFeedback({ type: "err", text: err instanceof Error ? err.message : "Invalid code." });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const formattedPrice = `₦${billing.priceNgnWeekly.toLocaleString()}`;
-
+  const payButton = "flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold disabled:opacity-50";
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="FrostGospel plans and credits"
-    >
-      <div className="w-full max-w-2xl rounded-xl bg-[#0F131B] border border-white/[0.1] overflow-hidden shadow-2xl">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-display font-semibold text-white">
-              Plans & song credits
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {billing.dailyFreeLimit} free song generations refreshed every day. Upgrade anytime for{" "}
-              {formattedPrice} per week.
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Plans" className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-white/[0.1] bg-[#0F131B] outline-none sm:rounded-2xl">
+        <header className="flex items-center gap-3 border-b border-white/[0.08] px-5 py-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-lg font-semibold text-white">Plans</h2>
+            <p className="text-xs text-slate-300">
+              {billing.isUnlimited
+                ? "Owner account: everything is unlimited."
+                : billing.plan === "free"
+                  ? `You are on Free. ${billing.creditsRemaining} instant songs left today.`
+                  : `${billing.plan === "max" ? "Max" : "Pro"} until ${billing.renewsAt ? day(billing.renewsAt) : ""}. ${billing.songsLeft ?? 0} of ${billing.songsEach ?? 0} sung songs left.`}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close billing modal"
-            className="p-2 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06]"
-          >
-            <X className="w-4 h-4" />
+          <button type="button" onClick={onClose} aria-label="Close plans" className="grid h-11 w-11 place-items-center rounded-full text-slate-300 hover:bg-white/10">
+            <X className="h-5 w-5" />
           </button>
-        </div>
+        </header>
 
-        <div className="p-6 space-y-6 max-h-[82vh] overflow-y-auto">
-          {/* Active Credits Meter */}
-          <div className="p-4 rounded-lg bg-[#0A0D12] border border-white/[0.08] space-y-2.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <div className="text-xs text-slate-400 flex items-center gap-1.5">
-                {billing.isUnlimited && (
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#7DD3FC] shrink-0" />
-                )}
-                <span>
-                  Current plan:{" "}
-                  <span className="font-medium text-white">
-                    {billing.isUnlimited
-                      ? "Admin · Unlimited"
-                      : isPro
-                      ? "Pro Weekly Pass"
-                      : "Free Daily"}
-                  </span>
-                </span>
-              </div>
-              <div className="text-sm font-mono tabular-nums text-[#7DD3FC]">
-                {billing.isUnlimited
-                  ? "Unlimited"
-                  : `${billing.creditsRemaining} credits left`}
-              </div>
-            </div>
-            <div className="h-2 w-full rounded-full bg-white/[0.06] overflow-hidden">
-              <div
-                className="h-full bg-[#7DD3FC] transition-all duration-300"
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono tabular-nums">
-              <span>{billing.totalGenerated} songs created</span>
-              {billing.isUnlimited ? (
-                <span>No daily limits applied</span>
-              ) : isPro && billing.renewsAt ? (
-                <span>
-                  Pass ends{" "}
-                  {new Date(billing.renewsAt).toLocaleDateString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                  })}
-                </span>
-              ) : (
-                <span>Refreshes in {formatResetCountdown(billing.nextDailyResetAt)}</span>
-              )}
-            </div>
-          </div>
-
-          {feedback && (
-            <div
-              className={`p-3 rounded-lg text-xs border ${
-                feedback.type === "ok"
-                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
-                  : "bg-rose-500/10 border-rose-500/30 text-rose-200"
-              }`}
-            >
-              {feedback.text}
-            </div>
+        <div className="space-y-5 overflow-y-auto px-5 py-5">
+          {!open && (
+            <p className="rounded-lg bg-[#0B2A3A] p-3 text-sm leading-relaxed text-[#D6F0FE]">
+              FrostGospel is free for now and nobody can pay yet. Pro and Max open after we have tested their singing. These are the prices we plan.
+            </p>
           )}
-
-          {/* Tier Comparison */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Free Plan */}
-            <div className="p-5 rounded-lg bg-[#12161F] border border-white/[0.08] flex flex-col justify-between gap-5">
-              <div className="space-y-4">
-                <div>
-                  <p className="text-xs text-slate-400">Refreshes every midnight UTC</p>
-                  <h3 className="text-base font-display font-semibold text-white mt-0.5">
-                    Free Daily
-                  </h3>
-                  <div className="mt-2 flex items-baseline gap-1 font-mono tabular-nums">
-                    <span className="text-2xl font-semibold text-white">₦0</span>
-                    <span className="text-xs text-slate-500">/ forever</span>
-                  </div>
-                </div>
-                <ul className="space-y-2 text-xs text-slate-300">
-                  {[
-                    `${billing.dailyFreeLimit} song generations refreshed daily`,
-                    "Up to 4:00 song length (minutes & seconds)",
-                    "Access to FrostSynth & Lyria models",
-                    "Unlimited AI lyrics & metatag writing",
-                    "Full Explore blueprints & workspaces",
-                    "Direct device MP3 & WAV downloads",
-                  ].map((item) => (
-                    <li key={item} className="flex items-start gap-2">
-                      <Check className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              {isPro ? (
-                <button
-                  type="button"
-                  onClick={handleCancel}
-                  disabled={busy}
-                  className="w-full py-2 px-3 rounded-md border border-white/[0.1] text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.05] transition-colors disabled:opacity-50"
-                >
-                  Switch back to Free Daily
-                </button>
-              ) : (
-                <div className="w-full py-2 px-3 rounded-md bg-white/[0.04] text-center text-xs font-medium text-slate-400">
-                  {billing.isUnlimited ? "Default tier for users" : "Active plan"}
-                </div>
-              )}
-            </div>
-
-            {/* Pro Weekly Plan */}
-            <div className="p-5 rounded-lg bg-[#131C28] border border-[#7DD3FC]/40 flex flex-col justify-between gap-5">
-              <div className="space-y-4">
-                <div>
-                  <p className="text-xs text-[#7DD3FC]">Flagship studio access</p>
-                  <h3 className="text-base font-display font-semibold text-white mt-0.5">
-                    Pro Weekly Pass
-                  </h3>
-                  <div className="mt-2 flex items-baseline gap-1 font-mono tabular-nums">
-                    <span className="text-2xl font-semibold text-white">{formattedPrice}</span>
-                    <span className="text-xs text-slate-400">/ week</span>
-                  </div>
-                </div>
-                <ul className="space-y-2 text-xs text-slate-200">
-                  {[
-                    `${billing.weeklyLimit} songs refreshed every week`,
-                    "Long-form songs up to 10:00 max (min:sec)",
-                    "Flagship Lyria 4 vocals & lossless WAV",
-                    "Fast Free AI Synth included anytime",
-                    "Extend, Replace Section & Stem edits",
-                    "Direct device downloads & custom covers",
-                    "Pay via Card · Transfer · USSD · OPay",
-                  ].map((item) => (
-                    <li key={item} className="flex items-start gap-2">
-                      <Check className="w-3.5 h-3.5 text-[#7DD3FC] mt-0.5 shrink-0" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {providers.length > 0 ? (
-                <div className="space-y-2.5">
-                  <input
-                    type="email"
-                    value={payerEmail}
-                    onChange={(e) => setPayerEmail(e.target.value)}
-                    placeholder="Email for receipt"
-                    className="w-full rounded-md bg-[#0A0D12] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-[#7DD3FC]/60 focus:outline-none"
-                  />
-                  {billing.paystackEnabled && (
-                  <button
-                    type="button"
-                    onClick={handlePaystackCheckout}
-                    disabled={busy}
-                    className="w-full py-2.5 px-4 rounded-md bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    {busy ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <CreditCard className="w-3.5 h-3.5" />
-                    )}
-                    Pay {formattedPrice} with Paystack
-                  </button>
-                  )}
-                  {providers.includes("opay") && (
-                    <button
-                      type="button"
-                      onClick={() => handleOtherCheckout("opay")}
-                      disabled={busy}
-                      className="w-full py-2.5 px-4 rounded-md bg-[#1DCF9F] hover:bg-[#4BE0B6] text-[#0A0D12] text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CreditCard className="w-3.5 h-3.5" />}
-                      Pay {formattedPrice} with OPay (wallet, bank transfer, USSD)
-                    </button>
-                  )}
-                  {providers.includes("flutterwave") && (
-                    <button
-                      type="button"
-                      onClick={() => handleOtherCheckout("flutterwave")}
-                      disabled={busy}
-                      className="w-full py-2.5 px-4 rounded-md bg-[#F5A623] hover:bg-[#FFC15E] text-[#0A0D12] text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CreditCard className="w-3.5 h-3.5" />}
-                      Pay {formattedPrice} with Flutterwave
-                    </button>
-                  )}
-                  {providers.includes("monnify") && (
-                    <button
-                      type="button"
-                      onClick={() => handleOtherCheckout("monnify")}
-                      disabled={busy}
-                      className="w-full py-2.5 px-4 rounded-md bg-[#2E6BFF] hover:bg-[#5A8BFF] text-white text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CreditCard className="w-3.5 h-3.5" />}
-                      Pay {formattedPrice} with Monnify
-                    </button>
-                  )}
-                  {pendingOther && (
-                    <div className="pt-1 flex flex-col gap-2">
-                      <a
-                        href={pendingOther.checkoutUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full py-2 px-3 rounded-md border border-[#7DD3FC]/40 text-xs font-medium text-[#7DD3FC] hover:bg-[#7DD3FC]/10 flex items-center justify-center gap-1.5"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Open checkout
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => confirmOtherPayment(pendingOther.provider, pendingOther.reference)}
-                        disabled={busy}
-                        className="w-full py-1.5 px-3 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-xs font-medium text-white transition-colors"
-                      >
-                        I&apos;ve paid — check payment
-                      </button>
-                    </div>
-                  )}
-                  {pendingTx && (
-                    <div className="pt-1 flex flex-col gap-2">
-                      <a
-                        href={pendingTx.authorizationUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full py-2 px-3 rounded-md border border-[#7DD3FC]/40 text-xs font-medium text-[#7DD3FC] hover:bg-[#7DD3FC]/10 flex items-center justify-center gap-1.5"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Open Paystack Checkout
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => verifyPaystackReference(pendingTx.reference)}
-                        disabled={busy}
-                        className="w-full py-1.5 px-3 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-xs font-medium text-white transition-colors"
-                      >
-                        I&apos;ve paid — verify payment
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : billing.isUnlimited ? (
-                <button
-                  type="button"
-                  onClick={handleActivate}
-                  disabled={busy}
-                  className="w-full py-2.5 px-4 rounded-md bg-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0A0D12] text-xs font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Turn on Pro for my account (owner test)
-                </button>
-              ) : (
-                <div className="w-full py-2.5 px-4 rounded-md bg-white/[0.04] text-center text-xs font-medium text-slate-400">
-                  Payments are coming soon. Have a promo code? Enter it below.
-                </div>
-              )}
-            </div>
+          <section>
+            <h3 className="text-sm font-semibold text-white">Free</h3>
+            <p className="mt-1 text-sm leading-relaxed text-slate-300">
+              About 2 sung songs a day, or 4 to 5 with a free Hugging Face account. The full Studio, chords, church service, downloads, and room for {billing.plan === "free" ? (billing.libraryRoom ?? 20) : 20} songs.
+            </p>
+          </section>
+          <div role="group" aria-label="How long" className="grid grid-cols-3 gap-1 rounded-lg bg-white/[0.06] p-1">
+            {PERIODS.map((p) => (
+              <button key={p.key} type="button" aria-pressed={period === p.key} onClick={() => choose(() => setPeriod(p.key))} className={`h-10 rounded-md text-xs font-medium ${period === p.key ? "bg-white text-[#0A0D12]" : "text-slate-200"}`}>
+                {p.name}
+              </button>
+            ))}
           </div>
-
-          {/* Transparent Payment Notice */}
-          <p className="text-[11px] text-slate-500 leading-relaxed">
-            {providers.length > 0
-              ? "You pay on the provider's own secure page (card, bank transfer or USSD). FrostGospel checks the payment with the provider before unlocking Pro, and never sees your card details. The pass lasts 7 days and is never charged again automatically."
-              : billing.isUnlimited
-              ? "No payment option is switched on yet. Add the keys for Paystack, Flutterwave or Monnify in your hosting settings to start accepting payments."
-              : "Online payments are not switched on yet."}
+          <div className="grid grid-cols-2 gap-3">{[card("pro"), card("max")]}</div>
+          <p className="text-xs leading-relaxed text-slate-400">
+            You pay once and are never charged again by itself. A song with your own voice counts as 2 songs. Songs you do not use do not move to the next month. Extra days add time, not songs.
           </p>
 
-          {/* Promo / Voucher Redemption */}
+          {open && providers.length > 0 && (
+            <div className="space-y-2.5">
+              <label className="block text-xs text-slate-300">
+                Email for your receipt
+                <input type="email" autoComplete="email" value={payerEmail} onChange={(e) => setPayerEmail(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-white/[0.14] bg-[#0A0D12] px-3 text-sm text-white" />
+              </label>
+              {billing.paystackEnabled && (
+                <button type="button" onClick={() => void handlePaystackCheckout()} disabled={busy} className={`${payButton} bg-[#7DD3FC] text-[#0A0D12]`}>
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />} Pay {naira(chosen.priceNgn)} with Paystack
+                </button>
+              )}
+              {(["opay", "flutterwave", "monnify"] as const).filter((p) => providers.includes(p)).map((p) => (
+                <button key={p} type="button" onClick={() => void handleOtherCheckout(p)} disabled={busy} className={`${payButton} bg-white/10 text-white hover:bg-white/20`}>
+                  Pay {naira(chosen.priceNgn)} with {{ opay: "OPay", flutterwave: "Flutterwave", monnify: "Monnify" }[p]}
+                </button>
+              ))}
+              {(pendingTx || pendingOther) && (
+                <div className="space-y-2">
+                  <a href={pendingTx?.authorizationUrl || pendingOther!.checkoutUrl} target="_blank" rel="noopener noreferrer" className={`${payButton} border border-[#7DD3FC]/50 text-[#7DD3FC]`}>
+                    <ExternalLink className="h-4 w-4" /> Open the payment page
+                  </a>
+                  <button type="button" disabled={busy} onClick={() => void (pendingTx ? verifyPaystackReference(pendingTx.reference) : confirmOtherPayment(pendingOther!.provider, pendingOther!.reference))} className={`${payButton} bg-white/10 text-white`}>
+                    I have paid
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {billing.isUnlimited && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => void run(() => onTryPlan(chosen.id))} className="h-11 rounded-lg bg-white/10 px-4 text-xs text-white">
+                Owner test: give me {chosen.name}
+              </button>
+              <button type="button" disabled={busy} onClick={() => void run(() => onTryPlan(null))} className="h-11 rounded-lg bg-white/10 px-4 text-xs text-white">
+                Owner test: back to Free
+              </button>
+            </div>
+          )}
           {allowPromoCodes && (
             <form
-              onSubmit={handleRedeem}
-              className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (promoCode.trim()) void run(() => onRedeemCode(promoCode.trim()));
+              }}
+              className="flex gap-2"
             >
-              <div className="relative flex-1">
-                <Ticket className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={promoCode}
-                  onChange={(e) => setPromoCode(e.target.value)}
-                  placeholder="Have a promo code? Enter it here"
-                  className="w-full rounded-md bg-[#0A0D12] border border-white/[0.08] pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-[#7DD3FC]/50 focus:outline-none uppercase"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={busy || !promoCode.trim()}
-                className="px-4 py-2 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-xs font-medium text-white transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
-              >
-                Apply code
+              <input aria-label="Promo code" value={promoCode} onChange={(e) => setPromoCode(e.target.value)} placeholder="Promo code" className="h-11 min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#0A0D12] px-3 text-sm uppercase text-white placeholder:normal-case placeholder:text-slate-400" />
+              <button type="submit" disabled={busy || !promoCode.trim()} className="h-11 rounded-lg bg-white/10 px-4 text-sm text-white disabled:opacity-40">
+                Use code
               </button>
             </form>
+          )}
+          {feedback && (
+            <p role={feedback.type === "err" ? "alert" : "status"} className={`flex items-start gap-2 rounded-lg p-3 text-sm ${feedback.type === "ok" ? "bg-[#0E2A1C] text-[#B9F2CF]" : "bg-[#33151A] text-[#FFC9CF]"}`}>
+              {feedback.type === "ok" && <Check className="mt-0.5 h-4 w-4 shrink-0" />}
+              {feedback.text}
+            </p>
           )}
         </div>
       </div>
